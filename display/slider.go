@@ -11,7 +11,8 @@ import (
 type Slider struct {
 	d          *Display
 	cfg        PageConfig
-	mu         sync.Mutex // guards the display and lastImage
+	mu         sync.Mutex  // guards the display and lastImage
+	disabled   atomic.Bool // what was last asked for
 	idx        int64
 	lastImage  *image.Gray
 	outgoing   Mover
@@ -50,9 +51,13 @@ func (s *Slider) Enable() { s.setControl(true) }
 // Disable stops page cycling and clears the display.
 func (s *Slider) Disable() { s.setControl(false) }
 
+// Enabled reports whether page cycling was last asked to be on.
+func (s *Slider) Enabled() bool { return !s.disabled.Load() }
+
 // setControl sends v to the control channel, replacing any pending value so
 // the most recent call always wins.
 func (s *Slider) setControl(v bool) {
+	s.disabled.Store(!v)
 	for {
 		select {
 		case s.control <- v:

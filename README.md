@@ -28,6 +28,22 @@ env $(cat env/rpi5.env | grep -v '^#') go run . serve
 ```
 
 
+Control API
+-----------
+
+The service answers HTTP requests with JSON bodies on a Unix socket (`--socket`). The `status` and
+`display` subcommands use it, and so can other programs. The types are in [api](api/api.go).
+
+| Request        | Body                 | Effect                          |
+|----------------|----------------------|---------------------------------|
+| `GET /status`  |                      | Reports fan, drives and display |
+| `PUT /display` | `{"enabled": false}` | Turns the display on or off     |
+
+```shell
+curl --unix-socket radxa-penta-sata.sock http://localhost/status
+```
+
+
 Vendor Documentation
 --------------------
 

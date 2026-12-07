@@ -31,12 +31,17 @@ func (c Config) DrivesDC(disks []string, temps map[string]float64) float64 {
 	if len(disks) == 0 {
 		return 1
 	}
-	if len(temps) == 0 {
+	hottest, ok := Hottest(temps)
+	if !ok {
 		return 0
 	}
-	var hottest float64
+	return c.TempDC(hottest)
+}
+
+// Hottest returns the highest of temps, if there is any.
+func Hottest(temps map[string]float64) (hottest float64, ok bool) {
 	for _, t := range temps {
 		hottest = max(hottest, t)
 	}
-	return c.TempDC(hottest)
+	return hottest, len(temps) > 0
 }

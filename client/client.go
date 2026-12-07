@@ -2,31 +2,86 @@
 package client
 
 import (
-	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
-	"strings"
+	"net/http"
+	"net/url"
 	"time"
 
 	"radxa-penta-sata/api"
 )
 
-// Send asks the service listening on socketPath to run the named command.
-func Send(socketPath, name string) error {
-	conn, err := net.DialTimeout("unix", socketPath, 2*time.Second)
+// Client sends requests to the service.
+type Client struct {
+	http http.Client
+}
+
+// New returns a client for the service listening on socketPath.
+func New(socketPath string) *Client {
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+	}
+	return &Client{http.Client{
+		Timeout:   10 * time.Second,
+		Transport: &http.Transport{DialContext: dial},
+	}}
+}
+
+// Status asks the service what it is doing.
+func (c *Client) Status() (api.Status, error) {
+	var status api.Status
+	err := c.do(http.MethodGet, api.StatusPath, nil, &status)
+	return status, err
+}
+
+// SetDisplay turns the display on or off.
+func (c *Client) SetDisplay(enabled bool) error {
+	return c.do(http.MethodPut, api.DisplayPath, api.DisplayRequest{Enabled: &enabled}, nil)
+}
+
+// do sends body, if not nil, and decodes the response into result, if not nil.
+func (c *Client) do(method, path string, body, result any) error {
+	var payload io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		payload = bytes.NewReader(data)
+	}
+	// The host is irrelevant, as the transport always dials the socket.
+	req, err := http.NewRequest(method, "http://localhost"+path, payload)
 	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		return fmt.Errorf("connect to service: %w", err)
 	}
-	defer conn.Close()
-	if _, err := fmt.Fprintln(conn, name); err != nil {
-		return err
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		var refusal api.Error
+		if json.NewDecoder(resp.Body).Decode(&refusal) != nil || refusal.Error == "" {
+			return fmt.Errorf("service: %s", resp.Status)
+		}
+		return errors.New(refusal.Error)
 	}
-	resp, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil {
-		return err
+	if result == nil {
+		return nil
 	}
-	if reply := strings.TrimSpace(resp); reply != api.ReplyOK {
-		return fmt.Errorf("%s", reply)
-	}
-	return nil
+	return json.NewDecoder(resp.Body).Decode(result)
 }

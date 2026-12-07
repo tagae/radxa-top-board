@@ -1,26 +1,38 @@
-// Package server runs the commands received on the control socket.
+// Package server answers requests on the control socket, turning the ones
+// that change something into commands.
 package server
 
 import (
-	"bufio"
-	"fmt"
+	"encoding/json"
 	"net"
+	"net/http"
 	"os"
 
 	"radxa-penta-sata/api"
 	"radxa-penta-sata/command"
+	"radxa-penta-sata/fan"
 )
 
-// Server answers each connection by running the command it names. Only the
-// commands listed can be run through the socket.
+// Fan reports on the fan.
+type Fan interface {
+	State() fan.State
+}
+
+// Screen is a display that can be turned on and off, and tells which it is.
+type Screen interface {
+	command.Screen
+	Enabled() bool
+}
+
+// Server serves the control API. Only what it routes can be asked for.
 type Server struct {
-	Commands map[string]command.Command
-	Invoker  *command.Invoker
+	Invoker *command.Invoker
+	Fan     Fan
+	Screen  Screen // nil without a display
 }
 
 // ListenAndServe serves the Unix socket at path, replacing a stale one. It
-// returns an error if the socket cannot be created, and nil once it stops
-// accepting connections.
+// returns only on failure.
 func (s *Server) ListenAndServe(path string) error {
 	os.Remove(path)
 	ln, err := net.Listen("unix", path)
@@ -28,39 +40,55 @@ func (s *Server) ListenAndServe(path string) error {
 		return err
 	}
 	defer os.Remove(path)
-	defer ln.Close()
-	s.Serve(ln)
-	return nil
+	return http.Serve(ln, s.Handler())
 }
 
-// Serve handles the connections accepted by ln until accepting fails.
-func (s *Server) Serve(ln net.Listener) {
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		go s.handle(conn)
-	}
+// Handler routes the requests of the API.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+api.StatusPath, s.getStatus)
+	mux.HandleFunc("PUT "+api.DisplayPath, s.putDisplay)
+	return mux
 }
 
-func (s *Server) handle(conn net.Conn) {
-	defer conn.Close()
-	scanner := bufio.NewScanner(conn)
-	if !scanner.Scan() {
+func (s *Server) getStatus(w http.ResponseWriter, _ *http.Request) {
+	reply(w, http.StatusOK, s.status())
+}
+
+func (s *Server) putDisplay(w http.ResponseWriter, r *http.Request) {
+	var req api.DisplayRequest
+	if err := decode(w, r, &req); err != nil || req.Enabled == nil {
+		refuse(w, http.StatusBadRequest, `expected {"enabled": true or false}`)
 		return
 	}
-	fmt.Fprintln(conn, s.run(scanner.Text()))
-}
-
-// run executes the named command and returns the reply for the client.
-func (s *Server) run(name string) string {
-	cmd, ok := s.Commands[name]
-	if !ok {
-		return api.ReplyUnknownCommand
+	var cmd command.Command = command.Unavailable{Reason: "no display"}
+	if s.Screen != nil {
+		if *req.Enabled {
+			cmd = command.EnableDisplay{Screen: s.Screen}
+		} else {
+			cmd = command.DisableDisplay{Screen: s.Screen}
+		}
 	}
 	if err := s.Invoker.Invoke(cmd); err != nil {
-		return "error: " + err.Error()
+		refuse(w, http.StatusServiceUnavailable, err.Error())
+		return
 	}
-	return api.ReplyOK
+	reply(w, http.StatusOK, s.display())
+}
+
+// decode reads a small JSON body, rejecting unknown fields.
+func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+func reply(w http.ResponseWriter, code int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(body) //nolint:errcheck // the client is gone
+}
+
+func refuse(w http.ResponseWriter, code int, reason string) {
+	reply(w, code, api.Error{Error: reason})
 }

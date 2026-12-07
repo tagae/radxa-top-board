@@ -32,7 +32,7 @@ func main() {
 
 	root.AddCommand(
 		serveCmd(&configPath, &fontDir, &socketPath),
-		statusCmd(&configPath),
+		statusCmd(&configPath, &socketPath),
 		fanCmd(),
 		displayCmd(&socketPath),
 	)
@@ -61,17 +61,17 @@ func displayCmd(socketPath *string) *cobra.Command {
 		Use:   "display",
 		Short: "Control the display",
 	}
-	send := func(name string) error { return client.Send(*socketPath, name) }
+	set := func(enabled bool) error { return client.New(*socketPath).SetDisplay(enabled) }
 	cmd.AddCommand(
 		&cobra.Command{
 			Use:   "enable",
 			Short: "Enable the display",
-			RunE:  func(*cobra.Command, []string) error { return send(api.EnableDisplay) },
+			RunE:  func(*cobra.Command, []string) error { return set(true) },
 		},
 		&cobra.Command{
 			Use:   "disable",
 			Short: "Disable the display",
-			RunE:  func(*cobra.Command, []string) error { return send(api.DisableDisplay) },
+			RunE:  func(*cobra.Command, []string) error { return set(false) },
 		},
 	)
 	return cmd
@@ -103,35 +103,47 @@ func fanCmd() *cobra.Command {
 	}
 }
 
-func statusCmd(configPath *string) *cobra.Command {
+func statusCmd(configPath, socketPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Print current board status",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Fan and drive temperatures come from the service. The rest
+			// needs no privileges and is read here.
+			status, err := client.New(*socketPath).Status()
+			if err != nil {
+				return err
+			}
 			cfg := LoadConfig(*configPath)
-			drives := &sys.Drives{}
-			drives.Update()
 
 			fmt.Println(sys.GetUptime())
 			fmt.Println(sys.GetIP())
 			fmt.Println(sys.GetMemory())
 			fmt.Println(sys.GetCPUTemp(cfg.Display.FTemp))
 
-			disks := drives.List()
-			temps := sys.DriveTemps(disks)
-			for _, disk := range disks {
-				mp := sys.MountpointOf("/dev/" + disk)
-				usage := sys.DiskUsagePct(mp)
-				if t, ok := temps[disk]; ok {
-					fmt.Printf("Drive %s: %.0f°C  Disk: %s\n", disk, t, usage)
-				} else {
-					fmt.Printf("Drive %s: N/A  Disk: %s\n", disk, usage)
+			for _, drive := range status.Drives {
+				temp := "N/A"
+				if drive.Temperature != nil {
+					temp = fmt.Sprintf("%.0f°C", *drive.Temperature)
 				}
+				usage := sys.DiskUsagePct(sys.MountpointOf("/dev/" + drive.Name))
+				fmt.Printf("Drive %s: %s  Disk: %s\n", drive.Name, temp, usage)
 			}
 
-			dc := cfg.Fan.DrivesDC(disks, temps)
-			fmt.Printf("Fan: %d%%\n", int((1-dc)*100))
+			fmt.Println(fanLine(status.Fan))
 			return nil
 		},
 	}
+}
+
+// fanLine describes the fan for people.
+func fanLine(f api.Fan) string {
+	line := "Fan: N/A"
+	if f.Speed != nil {
+		line = fmt.Sprintf("Fan: %d%%", *f.Speed)
+	}
+	if f.Mode == api.FanManual {
+		line += " (manual)"
+	}
+	return line
 }
