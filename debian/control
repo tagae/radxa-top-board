@@ -5,7 +5,7 @@ Maintainer: Sebastián González Montesinos <tagae@ehub.io>
 Section: utils
 Priority: optional
 Homepage: https://github.com/tagae/radxa-top-board
-Depends: console-setup-linux
+Depends: console-setup-linux, passwd
 Conflicts: radxa-penta-sata
 Replaces: radxa-penta-sata
 Description: Radxa Penta SATA HAT Utility

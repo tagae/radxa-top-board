@@ -4,11 +4,14 @@ checkReboot() {
   echo Installation will take effect after reboot
 }
 
-# This package used to be radxa-penta-sata. Keep the settings made under that
-# name when installing for the first time.
+# On first installation, take over the settings of the radxa-penta-sata package,
+# which this one replaces.
 if [ "$1" = configure ] && [ -z "$2" ] && [ -f /etc/radxa-penta-sata.conf ]; then
   cp /etc/radxa-penta-sata.conf /etc/radxa-top-board.conf
 fi
+
+# Members of this group may use the control socket.
+groupadd --system --force radxa-top-board
 
 systemctl enable radxa-top-board.service
 

@@ -35,6 +35,9 @@ The service answers HTTP requests with JSON bodies on a Unix socket (`--socket`)
 `fan` and `display` subcommands use it, and so can other programs. The types are in
 [api](api/api.go).
 
+The installed service uses `/run/radxa-top-board.sock`, which root and the members of the
+`radxa-top-board` group can connect to.
+
 | Request        | Body                              | Effect                          |
 |----------------|-----------------------------------|---------------------------------|
 | `GET /status`  |                                   | Reports fan, drives and display |
