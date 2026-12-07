@@ -11,6 +11,7 @@ import (
 type Slider struct {
 	d          *Display
 	cfg        PageConfig
+	mu         sync.Mutex // guards the display and lastImage
 	idx        int64
 	lastImage  *image.Gray
 	outgoing   Mover
@@ -52,15 +53,21 @@ func (s *Slider) Disable() { s.setControl(false) }
 // setControl sends v to the control channel, replacing any pending value so
 // the most recent call always wins.
 func (s *Slider) setControl(v bool) {
-	select {
-	case s.control <- v:
-	default:
-		<-s.control
-		s.control <- v
+	for {
+		select {
+		case s.control <- v:
+			return
+		default:
+		}
+		// Drop the pending value, unless Auto has just taken it.
+		select {
+		case <-s.control:
+		default:
+		}
 	}
 }
 
-// advance renders and shows the next page. The caller must hold the display mutex.
+// advance renders and shows the next page. The caller must hold s.mu.
 func (s *Slider) advance() {
 	p := Build(s.cfg)
 	idx := int(atomic.AddInt64(&s.idx, 1)) % len(p)
@@ -74,8 +81,8 @@ func (s *Slider) advance() {
 }
 
 // Next renders the next page and resets the auto-advance timer (thread-safe).
-func (s *Slider) Next(mu *sync.Mutex) {
-	mu.Lock()
+func (s *Slider) Next() {
+	s.mu.Lock()
 	s.advance()
 	// Signal Auto to reset its timer. If a signal is already pending the
 	// timer will be reset regardless, so a simple non-blocking send suffices.
@@ -83,15 +90,15 @@ func (s *Slider) Next(mu *sync.Mutex) {
 	case s.resetTimer <- struct{}{}:
 	default:
 	}
-	mu.Unlock()
+	s.mu.Unlock()
 }
 
 // Auto shows the first page immediately, then advances at the configured interval.
 // It pauses when Disable is called and resumes when Enable is called.
-func (s *Slider) Auto(mu *sync.Mutex) {
-	mu.Lock()
+func (s *Slider) Auto() {
+	s.mu.Lock()
 	s.advance()
-	mu.Unlock()
+	s.mu.Unlock()
 
 	d := time.Duration(s.cfg.SliderTime * float64(time.Second))
 	timer := time.NewTimer(d)
@@ -99,7 +106,7 @@ func (s *Slider) Auto(mu *sync.Mutex) {
 	for {
 		select {
 		case <-timer.C:
-			mu.Lock()
+			s.mu.Lock()
 			// If Next ran while we waited for the lock, skip this advance so
 			// the page does not change twice in rapid succession.
 			select {
@@ -107,7 +114,7 @@ func (s *Slider) Auto(mu *sync.Mutex) {
 			default:
 				s.advance()
 			}
-			mu.Unlock()
+			s.mu.Unlock()
 
 		case <-s.resetTimer:
 			// Next already advanced; just reset the interval.
@@ -117,17 +124,17 @@ func (s *Slider) Auto(mu *sync.Mutex) {
 			if !v {
 				// Disable: stop the timer and clear the display.
 				stopTimer(timer)
-				mu.Lock()
+				s.mu.Lock()
 				s.d.Clear()
 				s.lastImage = nil
-				mu.Unlock()
+				s.mu.Unlock()
 				// Block until re-enabled.
 				for !<-s.control {
 				}
 				// Re-enabled: show first page and start fresh.
-				mu.Lock()
+				s.mu.Lock()
 				s.advance()
-				mu.Unlock()
+				s.mu.Unlock()
 			}
 		}
 

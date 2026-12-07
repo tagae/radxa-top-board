@@ -1,16 +1,15 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
-	"net"
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
-	"time"
 
+	"radxa-penta-sata/api"
+	"radxa-penta-sata/client"
+	"radxa-penta-sata/fan"
 	"radxa-penta-sata/sys"
 
 	"github.com/spf13/cobra"
@@ -34,7 +33,7 @@ func main() {
 	root.AddCommand(
 		serveCmd(&configPath, &fontDir, &socketPath),
 		statusCmd(&configPath),
-		fanCmd(&configPath),
+		fanCmd(),
 		displayCmd(&socketPath),
 	)
 
@@ -50,8 +49,9 @@ func serveCmd(configPath, fontDir, socketPath *string) *cobra.Command {
 		Short: "Start the fan and display service",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg := LoadConfig(*configPath)
-			cfg.UpdateDisks()
-			return serve(cfg, *fontDir, *socketPath)
+			drives := &sys.Drives{}
+			drives.Update()
+			return serve(cfg, drives, *fontDir, *socketPath)
 		},
 	}
 }
@@ -61,40 +61,23 @@ func displayCmd(socketPath *string) *cobra.Command {
 		Use:   "display",
 		Short: "Control the display",
 	}
-	send := func(action string) error {
-		conn, err := net.DialTimeout("unix", *socketPath, 2*time.Second)
-		if err != nil {
-			return fmt.Errorf("connect to service: %w", err)
-		}
-		defer conn.Close()
-		if _, err := fmt.Fprintln(conn, action); err != nil {
-			return err
-		}
-		resp, err := bufio.NewReader(conn).ReadString('\n')
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(resp) != "ok" {
-			return fmt.Errorf("%s", strings.TrimSpace(resp))
-		}
-		return nil
-	}
+	send := func(name string) error { return client.Send(*socketPath, name) }
 	cmd.AddCommand(
 		&cobra.Command{
 			Use:   "enable",
 			Short: "Enable the display",
-			RunE:  func(*cobra.Command, []string) error { return send("enable") },
+			RunE:  func(*cobra.Command, []string) error { return send(api.EnableDisplay) },
 		},
 		&cobra.Command{
 			Use:   "disable",
 			Short: "Disable the display",
-			RunE:  func(*cobra.Command, []string) error { return send("disable") },
+			RunE:  func(*cobra.Command, []string) error { return send(api.DisableDisplay) },
 		},
 	)
 	return cmd
 }
 
-func fanCmd(configPath *string) *cobra.Command {
+func fanCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "fan <speed>",
 		Short: "Set fan speed (0–100)",
@@ -104,13 +87,11 @@ func fanCmd(configPath *string) *cobra.Command {
 			if err != nil || speed < 0 || speed > 100 {
 				return fmt.Errorf("speed must be an integer between 0 and 100")
 			}
-			cfg := LoadConfig(*configPath)
-			fan := NewFan(cfg)
-			if err := fan.initPin(); err != nil {
+			pwm, err := fan.OpenPWM()
+			if err != nil {
 				return err
 			}
-			dc := 1.0 - float64(speed)/100.0
-			fan.pin.Write(dc)
+			pwm.Write(1.0 - float64(speed)/100.0)
 			fmt.Printf("Fan speed set to %d%%\n", speed)
 			// Software PWM requires the process to stay alive to keep
 			// generating pulses; block until the user interrupts.
@@ -128,14 +109,15 @@ func statusCmd(configPath *string) *cobra.Command {
 		Short: "Print current board status",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg := LoadConfig(*configPath)
-			cfg.UpdateDisks()
+			drives := &sys.Drives{}
+			drives.Update()
 
 			fmt.Println(sys.GetUptime())
 			fmt.Println(sys.GetIP())
 			fmt.Println(sys.GetMemory())
 			fmt.Println(sys.GetCPUTemp(cfg.Display.FTemp))
 
-			disks := cfg.GetDisks()
+			disks := drives.List()
 			temps := sys.DriveTemps(disks)
 			for _, disk := range disks {
 				mp := sys.MountpointOf("/dev/" + disk)
@@ -147,7 +129,7 @@ func statusCmd(configPath *string) *cobra.Command {
 				}
 			}
 
-			dc := cfg.DrivesDC(disks, temps)
+			dc := cfg.Fan.DrivesDC(disks, temps)
 			fmt.Printf("Fan: %d%%\n", int((1-dc)*100))
 			return nil
 		},

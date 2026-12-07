@@ -1,21 +1,24 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
-	"net"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 
+	"radxa-penta-sata/api"
+	"radxa-penta-sata/button"
+	"radxa-penta-sata/command"
 	"radxa-penta-sata/display"
 	"radxa-penta-sata/display/transitions"
+	"radxa-penta-sata/fan"
+	"radxa-penta-sata/server"
+	"radxa-penta-sata/sys"
 )
 
-func serve(cfg *Config, fontDir, socketPath string) error {
-	fan := NewFan(cfg)
+func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
+	controller := fan.NewController(cfg.Fan, drives, sys.DriveTemps)
 
 	// Try to initialize the display (top board). Skipped when disabled
 	// in config, or when init fails (no I2C bus, no display attached);
@@ -33,100 +36,88 @@ func serve(cfg *Config, fontDir, socketPath string) error {
 			fmt.Fprintf(os.Stderr, "display init failed (headless mode): %v\n", err)
 		}
 	}
-	topBoard := oled != nil
-
-	if topBoard {
-		eventCh := make(chan string, 10)
-		var mu sync.Mutex
-		slider := display.NewSlider(oled, display.PageConfig{
-			FTemp:      cfg.Display.FTemp,
-			SliderTime: cfg.Slider.Time,
-			GetDisks:   cfg.GetDisks,
-		})
-		if out, ok := transitions.Movers[cfg.Slider.TransitionOut]; ok {
-			if in, ok := transitions.Movers[cfg.Slider.TransitionIn]; ok {
-				slider.WithTransition(out, in,
-					cfg.Slider.TransitionSteps,
-					time.Duration(cfg.Slider.TransitionFrameMs)*time.Millisecond)
-			}
-		}
-
-		actions := map[string]func(){
-			"none":     func() { /* Does nothing. */ },
-			"slider":   func() { slider.Next(&mu) },
-			"switch":   func() { cfg.FanSwitch() },
-			"reboot":   func() { syscall.Reboot(syscall.LINUX_REBOOT_CMD_RESTART) },
-			"poweroff": func() { syscall.Reboot(syscall.LINUX_REBOOT_CMD_POWER_OFF) },
-		}
-
-		// Receive button events and dispatch actions.
-		go func() {
-			for key := range eventCh {
-				fn := cfg.GetFunc(key)
-				if action, ok := actions[fn]; ok {
-					action()
-				}
-			}
-		}()
-
-		// Watch the hardware button.
-		go WatchButton(cfg, eventCh)
-
-		// Control socket for commands.
-		go serveSocket(slider, socketPath)
-
-		// Auto-rotate pages.
-		go slider.Auto(&mu)
-
-		// Fan thermal control.
-		go fan.Run()
-
-		// Wait for termination signal.
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-		<-sig
-
-		oled.Goodbye()
-		oled.Close()
-	} else {
+	if oled == nil {
 		// Headless: only run fan control (blocks).
-		fan.Run()
+		controller.Run()
+		return nil
 	}
+
+	slider := newSlider(oled, cfg, drives)
+	invoker := &command.Invoker{}
+
+	// The button and the control socket each offer their own commands, so
+	// that nothing becomes reachable through the socket by accident.
+	buttonActions := map[string]command.Command{ // by name in the config file
+		"slider":   command.NextPage{Pager: slider},
+		"switch":   command.ToggleFan{Fan: controller},
+		"reboot":   command.Reboot{},
+		"poweroff": command.PowerOff{},
+	}
+	control := &server.Server{
+		Invoker: invoker,
+		Commands: map[string]command.Command{
+			api.EnableDisplay:  command.EnableDisplay{Screen: slider},
+			api.DisableDisplay: command.DisableDisplay{Screen: slider},
+		},
+	}
+
+	// Watch the hardware button and run the configured actions.
+	events := make(chan string, 10)
+	go runButtonActions(events, cfg, buttonActions, invoker)
+	go button.Watch(button.Config{
+		DoubleClickTime: cfg.Button.DoubleClickTime,
+		PressTime:       cfg.Button.PressTime,
+	}, events)
+
+	// Control socket for commands.
+	go func() {
+		if err := control.ListenAndServe(socketPath); err != nil {
+			fmt.Fprintf(os.Stderr, "control socket: %v\n", err)
+		}
+	}()
+
+	// Auto-rotate pages.
+	go slider.Auto()
+
+	// Fan thermal control.
+	go controller.Run()
+
+	// Wait for termination signal.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	<-sig
+
+	oled.Goodbye()
+	oled.Close()
 	return nil
 }
 
-func serveSocket(slider *display.Slider, socketPath string) {
-	os.Remove(socketPath)
-	ln, err := net.Listen("unix", socketPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "control socket: %v\n", err)
-		return
-	}
-	defer os.Remove(socketPath)
-	defer ln.Close()
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
+func newSlider(oled *display.Display, cfg *Config, drives *sys.Drives) *display.Slider {
+	slider := display.NewSlider(oled, display.PageConfig{
+		FTemp:      cfg.Display.FTemp,
+		SliderTime: cfg.Slider.Time,
+		GetDisks:   drives.List,
+	})
+	if out, ok := transitions.Movers[cfg.Slider.TransitionOut]; ok {
+		if in, ok := transitions.Movers[cfg.Slider.TransitionIn]; ok {
+			slider.WithTransition(out, in,
+				cfg.Slider.TransitionSteps,
+				time.Duration(cfg.Slider.TransitionFrameMs)*time.Millisecond)
 		}
-		go handleControl(conn, slider)
 	}
+	return slider
 }
 
-func handleControl(conn net.Conn, slider *display.Slider) {
-	defer conn.Close()
-	scanner := bufio.NewScanner(conn)
-	if !scanner.Scan() {
-		return
-	}
-	commands := map[string]func(){
-		"enable":  slider.Enable,
-		"disable": slider.Disable,
-	}
-	if fn, ok := commands[scanner.Text()]; ok {
-		fn()
-		fmt.Fprintln(conn, "ok")
-	} else {
-		fmt.Fprintln(conn, "error: unknown command")
+// runButtonActions runs the command configured for each button event. Events
+// configured as "none", or as an unknown action, do nothing.
+func runButtonActions(events <-chan string, cfg *Config, actions map[string]command.Command, invoker *command.Invoker) {
+	for event := range events {
+		action, ok := actions[cfg.GetFunc(event)]
+		if !ok {
+			continue
+		}
+		if err := invoker.Invoke(action); err != nil {
+			fmt.Fprintf(os.Stderr, "button %s: %v\n", event, err)
+		}
 	}
 }

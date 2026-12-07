@@ -1,29 +1,23 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
 
-func TestDrivesDC(t *testing.T) {
-	cfg := &Config{Fan: FanConfig{OffTemp: 40, FullTemp: 60}}
-	disks := []string{"sda", "sdb"}
+	"radxa-penta-sata/fan"
+)
 
-	tests := []struct {
-		name  string
-		disks []string
-		temps map[string]float64
-		want  float64
-	}{
-		{"no drives", nil, nil, 1},
-		{"no temperature readable", disks, map[string]float64{}, 0},
-		{"all cool", disks, map[string]float64{"sda": 30, "sdb": 35}, 1},
-		{"hottest drive decides", disks, map[string]float64{"sda": 30, "sdb": 50}, 0.5},
-		{"too hot", disks, map[string]float64{"sda": 70, "sdb": 30}, 0},
-		{"one drive unreadable", disks, map[string]float64{"sda": 50}, 0.5},
+func TestLoadConfigReadsFanSection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.conf")
+	data := []byte("[fan]\noff-temp = 41\nfull-temp = 56\npoll-interval = 30\n")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := cfg.DrivesDC(tt.disks, tt.temps); got != tt.want {
-				t.Errorf("DrivesDC(%v, %v) = %v, want %v", tt.disks, tt.temps, got, tt.want)
-			}
-		})
+
+	got := LoadConfig(path).Fan
+
+	if want := (fan.Config{OffTemp: 41, FullTemp: 56, PollInterval: 30}); got != want {
+		t.Errorf("Fan = %+v, want %+v", got, want)
 	}
 }

@@ -1,4 +1,5 @@
-package main
+// Package button recognises presses of the top board's button.
+package button
 
 import (
 	"fmt"
@@ -12,9 +13,15 @@ import (
 	"github.com/warthog618/go-gpiocdev"
 )
 
-// readButton monitors the button GPIO and returns when a press pattern
+// Config sets the timing of the press patterns, in seconds.
+type Config struct {
+	DoubleClickTime float64
+	PressTime       float64
+}
+
+// read monitors the button GPIO and returns when a press pattern
 // (click, twice, or press) is recognised.
-func readButton(chipName string, lineNum int, patterns map[string]*regexp.Regexp, size int) string {
+func read(chipName string, lineNum int, patterns map[string]*regexp.Regexp, size int) string {
 	line, err := gpiocdev.RequestLine(chipName, lineNum, gpiocdev.AsOutput(1))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "button GPIO %s/%d: %v\n", chipName, lineNum, err)
@@ -44,11 +51,12 @@ func readButton(chipName string, lineNum int, patterns map[string]*regexp.Regexp
 	}
 }
 
-// WatchButton continuously monitors the hardware button and sends
-// recognized events ("click", "twice", "press") to ch.
-func WatchButton(cfg *Config, ch chan<- string) {
-	size := int(cfg.Button.PressTime * 10)
-	wait := int(cfg.Button.DoubleClickTime * 10)
+// Watch continuously monitors the hardware button and sends recognised events
+// ("click", "twice", "press") to events, or "none" when the button cannot be
+// accessed. It never returns.
+func Watch(cfg Config, events chan<- string) {
+	size := int(cfg.PressTime * 10)
+	wait := int(cfg.DoubleClickTime * 10)
 
 	patterns := map[string]*regexp.Regexp{
 		"click": regexp.MustCompile(fmt.Sprintf(`1+0+1{%d,}`, wait)),
@@ -63,6 +71,6 @@ func WatchButton(cfg *Config, ch chan<- string) {
 	}
 
 	for {
-		ch <- readButton(chipName, lineNum, patterns, size)
+		events <- read(chipName, lineNum, patterns, size)
 	}
 }
