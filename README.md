@@ -15,12 +15,6 @@ Build package:
 make deb
 ```
 
-Build for Raspberry Pi 32-bit:
-
-```shell
-make deb ARCH=armhf
-```
-
 Build with a custom version:
 
 ```shell

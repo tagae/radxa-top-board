@@ -1,20 +1,8 @@
 PACKAGE  := radxa-penta-sata
 VERSION  ?= 1.0.0
 
-# Debian architecture: arm64 (RPi 4/5 64-bit, Rock Pi), armhf (RPi 32-bit), amd64
-ARCH     ?= arm64
-
-# ---------- Map Debian arch → Go cross-compilation vars ----------
-ifeq ($(ARCH),arm64)
-  GOARCH := arm64
-else ifeq ($(ARCH),armhf)
-  GOARCH := arm
-  export GOARM := 7
-else ifeq ($(ARCH),amd64)
-  GOARCH := amd64
-else
-  $(error Unsupported ARCH=$(ARCH). Use arm64, armhf, or amd64)
-endif
+# The Raspberry Pi 5 is the only target. Debian and Go share this name for it.
+ARCH     := arm64
 
 # ---------- Build directories ----------
 BUILDDIR := build/$(PACKAGE)
@@ -38,7 +26,7 @@ test:
 build: $(BIN)
 
 $(BIN): $(GOFILES) go.mod go.sum
-	GOOS=linux GOARCH=$(GOARCH) CGO_ENABLED=0 \
+	GOOS=linux GOARCH=$(ARCH) CGO_ENABLED=0 \
 		go build -trimpath -ldflags='-s -w' -o $@ .
 
 # Assemble the deb tree and package it.
@@ -92,4 +80,4 @@ tidy:
 	go mod tidy
 
 vetto:
-	GOOS=linux GOARCH=$(GOARCH) go vet ./...
+	GOOS=linux GOARCH=$(ARCH) go vet ./...
