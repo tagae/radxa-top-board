@@ -39,6 +39,13 @@ func (c *Client) Status() (api.Status, error) {
 	return status, err
 }
 
+// SetFan changes the fan mode, and returns what the fan does as a result.
+func (c *Client) SetFan(req api.FanRequest) (api.Fan, error) {
+	var result api.Fan
+	err := c.do(http.MethodPut, api.FanPath, req, &result)
+	return result, err
+}
+
 // SetDisplay turns the display on or off.
 func (c *Client) SetDisplay(enabled bool) error {
 	return c.do(http.MethodPut, api.DisplayPath, api.DisplayRequest{Enabled: &enabled}, nil)

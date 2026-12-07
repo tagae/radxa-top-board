@@ -23,9 +23,9 @@ type PWM struct {
 	offTime float64
 }
 
-// OpenPWM requests the GPIO line named by FAN_CHIP and FAN_LINE, and starts
+// openPWM requests the GPIO line named by FAN_CHIP and FAN_LINE, and starts
 // at half speed. Pulses are generated only while the process lives.
-func OpenPWM() (*PWM, error) {
+func openPWM() (*PWM, error) {
 	line, err := requestLine()
 	if err != nil {
 		return nil, fmt.Errorf("GPIO PWM init: %w", err)

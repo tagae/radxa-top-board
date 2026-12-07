@@ -13,8 +13,9 @@ import (
 	"radxa-penta-sata/fan"
 )
 
-// Fan reports on the fan.
+// Fan is a fan whose setting can be changed, and that tells what it does.
 type Fan interface {
+	command.SpeedSetter
 	State() fan.State
 }
 
@@ -47,12 +48,40 @@ func (s *Server) ListenAndServe(path string) error {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+api.StatusPath, s.getStatus)
+	mux.HandleFunc("PUT "+api.FanPath, s.putFan)
 	mux.HandleFunc("PUT "+api.DisplayPath, s.putDisplay)
 	return mux
 }
 
 func (s *Server) getStatus(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusOK, s.status())
+}
+
+func (s *Server) putFan(w http.ResponseWriter, r *http.Request) {
+	var req api.FanRequest
+	err := decode(w, r, &req)
+	setting, ok := fanSetting(req)
+	if err != nil || !ok {
+		refuse(w, http.StatusBadRequest, `expected {"mode": "auto"} or {"mode": "manual", "speed": 0 to 100}`)
+		return
+	}
+	if err := s.Invoker.Invoke(command.SetFan{Fan: s.Fan, Setting: setting}); err != nil {
+		refuse(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	reply(w, http.StatusOK, fanStatus(s.Fan.State()))
+}
+
+// fanSetting translates a request, if it is a valid one.
+func fanSetting(req api.FanRequest) (fan.Setting, bool) {
+	switch {
+	case req.Mode == api.FanAuto && req.Speed == nil:
+		return fan.Setting{}, true
+	case req.Mode == api.FanManual && req.Speed != nil && *req.Speed >= 0 && *req.Speed <= 100:
+		return fan.Setting{Manual: true, Speed: *req.Speed}, true
+	default:
+		return fan.Setting{}, false
+	}
 }
 
 func (s *Server) putDisplay(w http.ResponseWriter, r *http.Request) {

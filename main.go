@@ -3,13 +3,10 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 
 	"radxa-penta-sata/api"
 	"radxa-penta-sata/client"
-	"radxa-penta-sata/fan"
 	"radxa-penta-sata/sys"
 
 	"github.com/spf13/cobra"
@@ -33,7 +30,7 @@ func main() {
 	root.AddCommand(
 		serveCmd(&configPath, &fontDir, &socketPath),
 		statusCmd(&configPath, &socketPath),
-		fanCmd(),
+		fanCmd(&socketPath),
 		displayCmd(&socketPath),
 	)
 
@@ -77,30 +74,36 @@ func displayCmd(socketPath *string) *cobra.Command {
 	return cmd
 }
 
-func fanCmd() *cobra.Command {
+func fanCmd(socketPath *string) *cobra.Command {
 	return &cobra.Command{
-		Use:   "fan <speed>",
-		Short: "Set fan speed (0–100)",
+		Use:   "fan <speed|auto>",
+		Short: "Set fan speed (0–100), or return to automatic",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			speed, err := strconv.Atoi(args[0])
-			if err != nil || speed < 0 || speed > 100 {
-				return fmt.Errorf("speed must be an integer between 0 and 100")
-			}
-			pwm, err := fan.OpenPWM()
+			req, err := fanRequest(args[0])
 			if err != nil {
 				return err
 			}
-			pwm.Write(1.0 - float64(speed)/100.0)
-			fmt.Printf("Fan speed set to %d%%\n", speed)
-			// Software PWM requires the process to stay alive to keep
-			// generating pulses; block until the user interrupts.
-			sig := make(chan os.Signal, 1)
-			signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-			<-sig
+			result, err := client.New(*socketPath).SetFan(req)
+			if err != nil {
+				return err
+			}
+			fmt.Println(fanLine(result))
 			return nil
 		},
 	}
+}
+
+// fanRequest interprets the argument of the fan subcommand.
+func fanRequest(arg string) (api.FanRequest, error) {
+	if arg == api.FanAuto {
+		return api.FanRequest{Mode: api.FanAuto}, nil
+	}
+	speed, err := strconv.Atoi(arg)
+	if err != nil || speed < 0 || speed > 100 {
+		return api.FanRequest{}, fmt.Errorf("speed must be %q or an integer between 0 and 100", api.FanAuto)
+	}
+	return api.FanRequest{Mode: api.FanManual, Speed: &speed}, nil
 }
 
 func statusCmd(configPath, socketPath *string) *cobra.Command {
@@ -142,8 +145,12 @@ func fanLine(f api.Fan) string {
 	if f.Speed != nil {
 		line = fmt.Sprintf("Fan: %d%%", *f.Speed)
 	}
-	if f.Mode == api.FanManual {
-		line += " (manual)"
+	switch {
+	case f.Mode != api.FanManual || f.Setting == nil:
+		return line
+	case f.Speed != nil && *f.Speed != *f.Setting:
+		return fmt.Sprintf("%s (set to %d%%, overridden to protect the drives)", line, *f.Setting)
+	default:
+		return line + " (manual)"
 	}
-	return line
 }

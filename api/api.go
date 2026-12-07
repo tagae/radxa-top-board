@@ -5,6 +5,7 @@ package api
 // Paths served by the service.
 const (
 	StatusPath  = "/status"  // GET returns a Status
+	FanPath     = "/fan"     // PUT takes a FanRequest and returns a Fan
 	DisplayPath = "/display" // PUT takes a DisplayRequest and returns a Display
 )
 
@@ -39,6 +40,13 @@ type Drive struct {
 type Display struct {
 	Available bool `json:"available"`
 	Enabled   bool `json:"enabled"`
+}
+
+// FanRequest changes the fan mode. The service may command a higher speed
+// than asked for to protect the drives.
+type FanRequest struct {
+	Mode  string `json:"mode"`
+	Speed *int   `json:"speed,omitempty"` // percent from 0 to 100, in manual mode only
 }
 
 // DisplayRequest turns the display on or off.

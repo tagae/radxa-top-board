@@ -38,6 +38,18 @@ func (c Config) DrivesDC(disks []string, temps map[string]float64) float64 {
 	return c.TempDC(hottest)
 }
 
+// DutyCycle returns the duty cycle for setting. A manual setting gives way to
+// full speed when a drive is at full-temp or hotter, or when there are drives
+// but no temperature could be read.
+func (c Config) DutyCycle(setting Setting, disks []string, temps map[string]float64) float64 {
+	auto := c.DrivesDC(disks, temps)
+	// The automatic duty cycle is 0, full speed, exactly in those two cases.
+	if !setting.Manual || auto == 0 {
+		return auto
+	}
+	return 1 - float64(setting.Speed)/100
+}
+
 // Hottest returns the highest of temps, if there is any.
 func Hottest(temps map[string]float64) (hottest float64, ok bool) {
 	for _, t := range temps {

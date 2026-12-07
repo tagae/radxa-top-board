@@ -31,13 +31,19 @@ env $(cat env/rpi5.env | grep -v '^#') go run . serve
 Control API
 -----------
 
-The service answers HTTP requests with JSON bodies on a Unix socket (`--socket`). The `status` and
-`display` subcommands use it, and so can other programs. The types are in [api](api/api.go).
+The service answers HTTP requests with JSON bodies on a Unix socket (`--socket`). The `status`,
+`fan` and `display` subcommands use it, and so can other programs. The types are in
+[api](api/api.go).
 
-| Request        | Body                 | Effect                          |
-|----------------|----------------------|---------------------------------|
-| `GET /status`  |                      | Reports fan, drives and display |
-| `PUT /display` | `{"enabled": false}` | Turns the display on or off     |
+| Request        | Body                              | Effect                          |
+|----------------|-----------------------------------|---------------------------------|
+| `GET /status`  |                                   | Reports fan, drives and display |
+| `PUT /fan`     | `{"mode": "manual", "speed": 30}` | Sets a fixed fan speed (%)      |
+| `PUT /fan`     | `{"mode": "auto"}`                | Follows the drive temperatures  |
+| `PUT /display` | `{"enabled": false}`              | Turns the display on or off     |
+
+A manual speed lasts until the service restarts. It gives way to full speed when a drive reaches
+`full-temp` or no drive temperature can be read, also after switching the fan off with the button.
 
 ```shell
 curl --unix-socket radxa-penta-sata.sock http://localhost/status

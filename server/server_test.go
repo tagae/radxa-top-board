@@ -15,9 +15,20 @@ import (
 	"radxa-penta-sata/fan"
 )
 
-type fakeFan struct{ state fan.State }
+type fakeFan struct {
+	state fan.State
+	err   error
+}
 
 func (f *fakeFan) State() fan.State { return f.state }
+
+func (f *fakeFan) Set(setting fan.Setting) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.state = fan.State{Setting: setting, Running: true, Speed: setting.Speed}
+	return nil
+}
 
 type fakeScreen struct{ enabled bool }
 
@@ -41,7 +52,7 @@ func connect(t *testing.T, s *Server) *client.Client {
 func TestStatusReportsFanAndDrives(t *testing.T) {
 	c := connect(t, &Server{
 		Invoker: &command.Invoker{},
-		Fan: &fakeFan{fan.State{
+		Fan: &fakeFan{state: fan.State{
 			Running: true,
 			Speed:   40,
 			Drives:  []string{"sda", "sdb"},
@@ -61,6 +72,38 @@ func TestStatusReportsFanAndDrives(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Status() = %+v, want %+v", got, want)
+	}
+}
+
+func TestFanCanBeSet(t *testing.T) {
+	f := &fakeFan{}
+	c := connect(t, &Server{Invoker: &command.Invoker{}, Fan: f})
+
+	speed := 30
+	got, err := c.SetFan(api.FanRequest{Mode: api.FanManual, Speed: &speed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := api.Fan{Mode: api.FanManual, Setting: &speed, Speed: &speed}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("SetFan() = %+v, want %+v", got, want)
+	}
+
+	if _, err := c.SetFan(api.FanRequest{Mode: api.FanAuto}); err != nil {
+		t.Fatal(err)
+	}
+	if f.state.Setting != (fan.Setting{}) {
+		t.Errorf("setting = %+v, want automatic", f.state.Setting)
+	}
+}
+
+func TestAnUnavailableFanIsReported(t *testing.T) {
+	c := connect(t, &Server{Invoker: &command.Invoker{}, Fan: &fakeFan{err: fan.ErrUnavailable}})
+
+	_, err := c.SetFan(api.FanRequest{Mode: api.FanAuto})
+
+	if err == nil || err.Error() != fan.ErrUnavailable.Error() {
+		t.Errorf("SetFan() error = %v, want %v", err, fan.ErrUnavailable)
 	}
 }
 
@@ -97,6 +140,12 @@ func TestRequestsOutsideTheContractAreRefused(t *testing.T) {
 		method, path, body string
 		want               int
 	}{
+		{http.MethodPut, api.FanPath, `{}`, http.StatusBadRequest},
+		{http.MethodPut, api.FanPath, `{"mode": "turbo"}`, http.StatusBadRequest},
+		{http.MethodPut, api.FanPath, `{"mode": "manual"}`, http.StatusBadRequest},
+		{http.MethodPut, api.FanPath, `{"mode": "manual", "speed": 101}`, http.StatusBadRequest},
+		{http.MethodPut, api.FanPath, `{"mode": "manual", "speed": -1}`, http.StatusBadRequest},
+		{http.MethodPut, api.FanPath, `{"mode": "auto", "speed": 50}`, http.StatusBadRequest},
 		{http.MethodPut, api.DisplayPath, `{}`, http.StatusBadRequest},
 		{http.MethodPut, api.DisplayPath, `{"enable": true}`, http.StatusBadRequest},
 		{http.MethodPost, api.DisplayPath, `{"enabled": true}`, http.StatusMethodNotAllowed},

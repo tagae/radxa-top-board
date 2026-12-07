@@ -3,7 +3,24 @@ package command
 import (
 	"errors"
 	"syscall"
+
+	"radxa-penta-sata/fan"
 )
+
+// SpeedSetter lets the way the fan speed is chosen be changed.
+type SpeedSetter interface {
+	Set(fan.Setting) error
+}
+
+// SetFan changes how the fan speed is chosen.
+type SetFan struct {
+	Fan     SpeedSetter
+	Setting fan.Setting
+}
+
+func (c SetFan) Execute() error {
+	return c.Fan.Set(c.Setting)
+}
 
 // Unavailable stands for a request that this machine cannot honour, and
 // fails saying why.
