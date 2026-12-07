@@ -25,14 +25,19 @@ ENVFILES := $(wildcard env/*.env)
 DEBFILES := debian/control debian/postinst debian/prerm debian/templates \
 			debian/conffiles debian/radxa-penta-sata.service
 
-.PHONY: all build deb clean get tidy format vetto
+GOFILES  := $(shell find . -name '*.go' -not -name '*_test.go')
+
+.PHONY: all build test deb clean get tidy format vetto
 
 all: deb
+
+test:
+	go test ./...
 
 # Cross-compile a statically-linked binary for the target.
 build: $(BIN)
 
-$(BIN): *.go go.mod go.sum
+$(BIN): $(GOFILES) go.mod go.sum
 	GOOS=linux GOARCH=$(GOARCH) CGO_ENABLED=0 \
 		go build -trimpath -ldflags='-s -w' -o $@ .
 
