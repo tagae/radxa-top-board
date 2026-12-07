@@ -7,13 +7,13 @@ import (
 	"syscall"
 	"time"
 
-	"radxa-penta-sata/button"
-	"radxa-penta-sata/command"
-	"radxa-penta-sata/display"
-	"radxa-penta-sata/display/transitions"
-	"radxa-penta-sata/fan"
-	"radxa-penta-sata/server"
-	"radxa-penta-sata/sys"
+	"radxa-top-board/button"
+	"radxa-top-board/command"
+	"radxa-top-board/display"
+	"radxa-top-board/display/transitions"
+	"radxa-top-board/fan"
+	"radxa-top-board/server"
+	"radxa-top-board/sys"
 )
 
 func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {

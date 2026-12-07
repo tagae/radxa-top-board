@@ -1,0 +1,12 @@
+[Unit]
+Description=Radxa Penta SATA HAT
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/radxa-top-board --config /etc/radxa-top-board.conf --socket /run/radxa-top-board.sock serve
+KillSignal=SIGINT
+EnvironmentFile=/etc/radxa-top-board.env
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

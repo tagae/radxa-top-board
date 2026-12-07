@@ -1,11 +1,13 @@
-Package: radxa-penta-sata
+Package: radxa-top-board
 Version: %%VERSION%%
 Architecture: %%ARCH%%
 Maintainer: Sebastián González Montesinos <tagae@ehub.io>
 Section: utils
 Priority: optional
-Homepage: https://github.com/tagae/radxa-penta-sata
+Homepage: https://github.com/tagae/radxa-top-board
 Depends: console-setup-linux
+Conflicts: radxa-penta-sata
+Replaces: radxa-penta-sata
 Description: Radxa Penta SATA HAT Utility
  Fan control, OLED display, and button handling for the
  Radxa Penta SATA HAT on Raspberry Pi.

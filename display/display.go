@@ -7,8 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"radxa-penta-sata/display/font"
-	"radxa-penta-sata/pin"
+	"radxa-top-board/display/font"
+	"radxa-top-board/pin"
 
 	"github.com/warthog618/go-gpiocdev"
 )

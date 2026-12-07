@@ -4,7 +4,7 @@ import (
 	"errors"
 	"syscall"
 
-	"radxa-penta-sata/fan"
+	"radxa-top-board/fan"
 )
 
 // SpeedSetter lets the way the fan speed is chosen be changed.

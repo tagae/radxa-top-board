@@ -4,15 +4,21 @@ checkReboot() {
   echo Installation will take effect after reboot
 }
 
-systemctl enable radxa-penta-sata.service
+# This package used to be radxa-penta-sata. Keep the settings made under that
+# name when installing for the first time.
+if [ "$1" = configure ] && [ -z "$2" ] && [ -f /etc/radxa-penta-sata.conf ]; then
+  cp /etc/radxa-penta-sata.conf /etc/radxa-top-board.conf
+fi
+
+systemctl enable radxa-top-board.service
 
 model=$(tr -d '\0' </proc/device-tree/model)
 
 case "$model" in
 "Raspberry Pi 5"*)
   raspi-config nonint do_i2c 0 >/dev/null || true
-  cp /usr/share/radxa-penta-sata/env/rpi5.env /etc/radxa-penta-sata.env
-  systemctl start radxa-penta-sata.service
+  cp /usr/share/radxa-top-board/env/rpi5.env /etc/radxa-top-board.env
+  systemctl start radxa-top-board.service
   ;;
 *)
   echo "Your board is unsupported: $model"

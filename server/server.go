@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"os"
 
-	"radxa-penta-sata/api"
-	"radxa-penta-sata/command"
-	"radxa-penta-sata/fan"
+	"radxa-top-board/api"
+	"radxa-top-board/command"
+	"radxa-top-board/fan"
 )
 
 // Fan is a fan whose setting can be changed, and that tells what it does.

@@ -1,4 +1,4 @@
-module radxa-penta-sata
+module radxa-top-board
 
 go 1.26
 

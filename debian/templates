@@ -1,4 +1,4 @@
-Template: radxa-penta-sata/reboot-system
+Template: radxa-top-board/reboot-system
 Type: boolean
 Default: false
 Description: Do you want to reboot the system now?

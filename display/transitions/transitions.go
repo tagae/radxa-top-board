@@ -3,7 +3,7 @@ package transitions
 import (
 	"image"
 
-	"radxa-penta-sata/display"
+	"radxa-top-board/display"
 )
 
 // Movers is the registry of named movers available for use in configuration.

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"radxa-penta-sata/api"
-	"radxa-penta-sata/client"
-	"radxa-penta-sata/command"
-	"radxa-penta-sata/fan"
+	"radxa-top-board/api"
+	"radxa-top-board/client"
+	"radxa-top-board/command"
+	"radxa-top-board/fan"
 )
 
 type fakeFan struct {

@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"radxa-penta-sata/api"
+	"radxa-top-board/api"
 )
 
 func TestFanRequest(t *testing.T) {

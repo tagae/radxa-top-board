@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"radxa-penta-sata/fan"
+	"radxa-top-board/fan"
 
 	"gopkg.in/ini.v1"
 )

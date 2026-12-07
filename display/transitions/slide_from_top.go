@@ -3,7 +3,7 @@ package transitions
 import (
 	"image"
 
-	"radxa-penta-sata/display"
+	"radxa-top-board/display"
 )
 
 // SlideFromTop slides the image down into view from above the display.

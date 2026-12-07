@@ -1,8 +1,8 @@
 package server
 
 import (
-	"radxa-penta-sata/api"
-	"radxa-penta-sata/fan"
+	"radxa-top-board/api"
+	"radxa-top-board/fan"
 )
 
 func (s *Server) status() api.Status {

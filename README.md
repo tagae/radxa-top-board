@@ -46,7 +46,7 @@ A manual speed lasts until the service restarts. It gives way to full speed when
 `full-temp` or no drive temperature can be read, also after switching the fan off with the button.
 
 ```shell
-curl --unix-socket radxa-penta-sata.sock http://localhost/status
+curl --unix-socket radxa-top-board.sock http://localhost/status
 ```
 
 

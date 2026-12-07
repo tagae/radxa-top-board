@@ -3,7 +3,7 @@ package transitions
 import (
 	"image"
 
-	"radxa-penta-sata/display"
+	"radxa-top-board/display"
 )
 
 // SlideDown moves the image downward, exiting through the bottom of the display.

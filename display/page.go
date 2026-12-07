@@ -3,7 +3,7 @@ package display
 import (
 	"fmt"
 
-	"radxa-penta-sata/sys"
+	"radxa-top-board/sys"
 )
 
 // PageConfig holds the content and timing configuration for page generation.

@@ -1,4 +1,4 @@
-PACKAGE  := radxa-penta-sata
+PACKAGE  := radxa-top-board
 VERSION  ?= 1.0.0
 
 # The Raspberry Pi 5 is the only target. Debian and Go share this name for it.
@@ -11,7 +11,7 @@ BIN      := $(PACKAGE)
 
 ENVFILES := $(wildcard env/*.env)
 DEBFILES := debian/control debian/postinst debian/prerm debian/templates \
-			debian/conffiles debian/radxa-penta-sata.service
+			debian/conffiles debian/radxa-top-board.service
 
 GOFILES  := $(shell find . -name '*.go' -not -name '*_test.go')
 
@@ -32,7 +32,7 @@ $(BIN): $(GOFILES) go.mod go.sum
 # Assemble the deb tree and package it.
 deb: $(DEB)
 
-$(DEB): $(BIN) $(ENVFILES) $(DEBFILES) radxa-penta-sata.conf
+$(DEB): $(BIN) $(ENVFILES) $(DEBFILES) radxa-top-board.conf
 	rm -rf $(BUILDDIR)
 
 	# -- DEBIAN metadata --
@@ -49,17 +49,17 @@ $(DEB): $(BIN) $(ENVFILES) $(DEBFILES) radxa-penta-sata.conf
 	install -m 755 $(BIN) $(BUILDDIR)/usr/bin/
 
 	# -- Hardware env files --
-	install -d $(BUILDDIR)/usr/share/radxa-penta-sata/env
+	install -d $(BUILDDIR)/usr/share/radxa-top-board/env
 	install -m 644 env/*.env \
-		$(BUILDDIR)/usr/share/radxa-penta-sata/env/
+		$(BUILDDIR)/usr/share/radxa-top-board/env/
 
 	# -- Configuration --
 	install -d          $(BUILDDIR)/etc
-	install -m 644 radxa-penta-sata.conf $(BUILDDIR)/etc/
+	install -m 644 radxa-top-board.conf $(BUILDDIR)/etc/
 
 	# -- Systemd service --
 	install -d          $(BUILDDIR)/lib/systemd/system
-	install -m 644 debian/radxa-penta-sata.service \
+	install -m 644 debian/radxa-top-board.service \
 		$(BUILDDIR)/lib/systemd/system/
 
 	# -- Build the .deb --

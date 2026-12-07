@@ -52,4 +52,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload v${{ needs.release.outputs.version }} radxa-penta-sata_${{ needs.release.outputs.version }}_*.deb
+        run: gh release upload v${{ needs.release.outputs.version }} radxa-top-board_${{ needs.release.outputs.version }}_*.deb

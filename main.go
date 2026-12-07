@@ -5,9 +5,9 @@ import (
 	"os"
 	"strconv"
 
-	"radxa-penta-sata/api"
-	"radxa-penta-sata/client"
-	"radxa-penta-sata/sys"
+	"radxa-top-board/api"
+	"radxa-top-board/client"
+	"radxa-top-board/sys"
 
 	"github.com/spf13/cobra"
 )
@@ -18,14 +18,14 @@ func main() {
 	var socketPath string
 
 	root := &cobra.Command{
-		Use:           "radxa-penta-sata",
+		Use:           "radxa-top-board",
 		Short:         "Fan control and OLED display for the Radxa Penta SATA HAT",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.PersistentFlags().StringVarP(&configPath, "config", "c", "radxa-penta-sata.conf", "path to config file")
+	root.PersistentFlags().StringVarP(&configPath, "config", "c", "radxa-top-board.conf", "path to config file")
 	root.PersistentFlags().StringVar(&fontDir, "fonts", "/usr/share/consolefonts", "directory containing PSF fonts")
-	root.PersistentFlags().StringVar(&socketPath, "socket", "radxa-penta-sata.sock", "path to control socket")
+	root.PersistentFlags().StringVar(&socketPath, "socket", "radxa-top-board.sock", "path to control socket")
 
 	root.AddCommand(
 		serveCmd(&configPath, &fontDir, &socketPath),

@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"time"
 
-	"radxa-penta-sata/api"
+	"radxa-top-board/api"
 )
 
 // Client sends requests to the service.

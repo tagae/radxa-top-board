@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"radxa-penta-sata/fan"
+	"radxa-top-board/fan"
 )
 
 func TestLoadConfigReadsFanSection(t *testing.T) {

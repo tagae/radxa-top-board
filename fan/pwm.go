@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"radxa-penta-sata/pin"
+	"radxa-top-board/pin"
 
 	"github.com/warthog618/go-gpiocdev"
 )
