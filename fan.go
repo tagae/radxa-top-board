@@ -86,7 +86,8 @@ func (f *Fan) getDC() float64 {
 	if !f.cfg.FanRunning() {
 		return 1
 	}
-	return f.cfg.FanTemp2DC(sys.DriveTemp(f.cfg.GetDisks()))
+	disks := f.cfg.GetDisks()
+	return f.cfg.DrivesDC(disks, sys.DriveTemps(disks))
 }
 
 func (f *Fan) changeDC(dc float64) {

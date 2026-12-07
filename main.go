@@ -147,7 +147,7 @@ func statusCmd(configPath *string) *cobra.Command {
 				}
 			}
 
-			dc := cfg.FanTemp2DC(sys.DriveTemp(disks))
+			dc := cfg.DrivesDC(disks, temps)
 			fmt.Printf("Fan: %d%%\n", int((1-dc)*100))
 			return nil
 		},

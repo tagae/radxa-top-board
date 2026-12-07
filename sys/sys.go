@@ -124,18 +124,6 @@ func DriveTemps(disks []string) map[string]float64 {
 	return temps
 }
 
-// DriveTemp returns the highest temperature across all SATA drives in °C.
-// Returns 0 if no drives are present or temperatures cannot be read.
-func DriveTemp(disks []string) float64 {
-	var maxTemp float64
-	for _, t := range DriveTemps(disks) {
-		if t > maxTemp {
-			maxTemp = t
-		}
-	}
-	return maxTemp
-}
-
 // --- Disk info and temperature with caching ---
 
 var diskTempCache struct {

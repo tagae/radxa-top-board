@@ -123,6 +123,23 @@ func (c *Config) FanTemp2DC(temp float64) float64 {
 	return 1 - (temp-off)/(full-off)
 }
 
+// DrivesDC returns the PWM duty cycle for disks, given the temperatures that
+// could be read from them. The hottest drive decides. The fan runs at full
+// speed when there are drives but no temperature could be read.
+func (c *Config) DrivesDC(disks []string, temps map[string]float64) float64 {
+	if len(disks) == 0 {
+		return 1
+	}
+	if len(temps) == 0 {
+		return 0
+	}
+	var hottest float64
+	for _, t := range temps {
+		hottest = max(hottest, t)
+	}
+	return c.FanTemp2DC(hottest)
+}
+
 // UpdateDisks refreshes the list of attached SATA drives.
 func (c *Config) UpdateDisks() {
 	c.diskMu.Lock()
