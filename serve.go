@@ -36,14 +36,16 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 			fmt.Fprintf(os.Stderr, "display init failed (headless mode): %v\n", err)
 		}
 	}
+	invoker := &command.Invoker{}
 	if oled == nil {
-		// Headless: only run fan control (blocks).
+		// Headless: no button or pages, only the socket and fan control
+		// (blocks).
+		go serveControl(socketPath, invoker, socketCommands(nil))
 		controller.Run()
 		return nil
 	}
 
 	slider := newSlider(oled, cfg, drives)
-	invoker := &command.Invoker{}
 
 	// The button and the control socket each offer their own commands, so
 	// that nothing becomes reachable through the socket by accident.
@@ -52,13 +54,6 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 		"switch":   command.ToggleFan{Fan: controller},
 		"reboot":   command.Reboot{},
 		"poweroff": command.PowerOff{},
-	}
-	control := &server.Server{
-		Invoker: invoker,
-		Commands: map[string]command.Command{
-			api.EnableDisplay:  command.EnableDisplay{Screen: slider},
-			api.DisableDisplay: command.DisableDisplay{Screen: slider},
-		},
 	}
 
 	// Watch the hardware button and run the configured actions.
@@ -70,11 +65,7 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 	}, events)
 
 	// Control socket for commands.
-	go func() {
-		if err := control.ListenAndServe(socketPath); err != nil {
-			fmt.Fprintf(os.Stderr, "control socket: %v\n", err)
-		}
-	}()
+	go serveControl(socketPath, invoker, socketCommands(slider))
 
 	// Auto-rotate pages.
 	go slider.Auto()
@@ -106,6 +97,31 @@ func newSlider(oled *display.Display, cfg *Config, drives *sys.Drives) *display.
 		}
 	}
 	return slider
+}
+
+// socketCommands returns what clients can ask for through the socket. screen
+// is nil when there is no display.
+func socketCommands(screen command.Screen) map[string]command.Command {
+	if screen == nil {
+		noDisplay := command.Unavailable{Reason: "no display"}
+		return map[string]command.Command{
+			api.EnableDisplay:  noDisplay,
+			api.DisableDisplay: noDisplay,
+		}
+	}
+	return map[string]command.Command{
+		api.EnableDisplay:  command.EnableDisplay{Screen: screen},
+		api.DisableDisplay: command.DisableDisplay{Screen: screen},
+	}
+}
+
+// serveControl serves commands on the socket at path, and reports when the
+// socket cannot be created.
+func serveControl(path string, invoker *command.Invoker, commands map[string]command.Command) {
+	s := &server.Server{Invoker: invoker, Commands: commands}
+	if err := s.ListenAndServe(path); err != nil {
+		fmt.Fprintf(os.Stderr, "control socket: %v\n", err)
+	}
 }
 
 // runButtonActions runs the command configured for each button event. Events

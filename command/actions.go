@@ -1,6 +1,17 @@
 package command
 
-import "syscall"
+import (
+	"errors"
+	"syscall"
+)
+
+// Unavailable stands for a request that this machine cannot honour, and
+// fails saying why.
+type Unavailable struct{ Reason string }
+
+func (c Unavailable) Execute() error {
+	return errors.New(c.Reason)
+}
 
 // Screen is a display that can be turned on and off.
 type Screen interface {
