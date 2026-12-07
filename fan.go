@@ -107,7 +107,8 @@ func (f *Fan) initPin() error {
 }
 
 // Run is the main fan control loop. It initializes the PWM output and
-// then adjusts the duty cycle every fanInterval based on drive temperature.
+// then, every poll interval, looks for drives and adjusts the duty cycle
+// based on their temperature.
 func (f *Fan) Run() {
 	if err := f.initPin(); err != nil {
 		fmt.Fprintf(os.Stderr, "fan init: %v\n", err)
@@ -115,6 +116,7 @@ func (f *Fan) Run() {
 	}
 
 	for {
+		f.cfg.UpdateDisks()
 		f.changeDC(f.getDC())
 		time.Sleep(time.Duration(f.cfg.Fan.PollInterval) * time.Second)
 	}
