@@ -1,9 +1,5 @@
 #!/bin/bash -e
 
-checkReboot() {
-  echo Installation will take effect after reboot
-}
-
 # On first installation, take over the settings of the radxa-penta-sata package,
 # which this one replaces.
 if [ "$1" = configure ] && [ -z "$2" ] && [ -f /etc/radxa-penta-sata.conf ]; then

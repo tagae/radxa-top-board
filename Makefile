@@ -10,8 +10,8 @@ DEB      := $(PACKAGE)_$(VERSION)_$(ARCH).deb
 BIN      := $(PACKAGE)
 
 ENVFILES := $(wildcard env/*.env)
-DEBFILES := debian/control debian/postinst debian/prerm debian/templates \
-			debian/conffiles debian/radxa-top-board.service
+DEBFILES := debian/control debian/postinst debian/prerm debian/conffiles \
+			debian/radxa-top-board.service
 
 GOFILES  := $(shell find . -name '*.go' -not -name '*_test.go')
 
@@ -41,7 +41,6 @@ $(DEB): $(BIN) $(ENVFILES) $(DEBFILES) radxa-top-board.conf
 		debian/control > $(BUILDDIR)/DEBIAN/control
 	install -m 755 debian/postinst  $(BUILDDIR)/DEBIAN/
 	install -m 755 debian/prerm     $(BUILDDIR)/DEBIAN/
-	install -m 644 debian/templates $(BUILDDIR)/DEBIAN/
 	install -m 644 debian/conffiles $(BUILDDIR)/DEBIAN/
 
 	# -- Binary --
