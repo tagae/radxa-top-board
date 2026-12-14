@@ -10,7 +10,7 @@ import (
 )
 
 func TestLatestControlCallWins(t *testing.T) {
-	s := NewSlider(nil, SliderConfig{}, PageConfig{})
+	s := NewSlider(newFakePanel(), SliderConfig{}, PageConfig{})
 
 	s.Disable()
 	if s.Enabled() {
@@ -20,9 +20,6 @@ func TestLatestControlCallWins(t *testing.T) {
 
 	if !s.Enabled() {
 		t.Error("Enabled() after Enable = false")
-	}
-	if !<-s.control {
-		t.Error("pending control = disable, want enable")
 	}
 }
 
@@ -114,4 +111,20 @@ func TestAnEnabledSliderShowsAPageAtOnceAndCanBeSwitchedOffAndOn(t *testing.T) {
 	await(t, p.cleared, "the display to be cleared")
 	s.Enable()
 	await(t, p.shown, "a page after Enable")
+}
+
+func TestPagesAdvanceAtTheIntervalUntilDisabled(t *testing.T) {
+	p := newFakePanel()
+	s := NewSlider(p, SliderConfig{Time: 0.01}, PageConfig{FanState: func() fan.State { return fan.State{} }})
+
+	go s.Auto()
+	await(t, p.shown, "the first page")
+	await(t, p.shown, "the second page")
+
+	s.Disable()
+	shows := p.showCount()
+	time.Sleep(50 * time.Millisecond)
+	if got := p.showCount(); got != shows {
+		t.Errorf("pages shown after Disable = %d, want none", got-shows)
+	}
 }

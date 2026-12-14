@@ -3,7 +3,6 @@ package display
 import (
 	"image"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -24,31 +23,26 @@ type panel interface {
 	Clear()
 }
 
-// Slider cycles through display pages with optional animated transitions.
+// Slider cycles through display pages with optional animated transitions. It
+// is safe for concurrent use.
 type Slider struct {
-	d          panel
-	cfg        SliderConfig
-	pages      PageConfig
-	mu         sync.Mutex  // guards the display and lastImage
-	disabled   atomic.Bool // what was last asked for
-	idx        int64
-	lastImage  *image.Gray
-	outgoing   Mover
-	incoming   Mover
-	resetTimer chan struct{} // signals Auto to reset its interval timer
-	control    chan bool     // true = enable, false = disable
+	d        panel
+	cfg      SliderConfig
+	pages    PageConfig
+	outgoing Mover
+	incoming Mover
+
+	mu       sync.Mutex // guards the display and the fields below
+	disabled bool
+	idx      int
+	last     *image.Gray // on the display, when the next page slides in
+	timer    *time.Timer // advances the pages, once Auto has started them
+	due      time.Time   // when the timer is meant to advance
 }
 
 // NewSlider creates a Slider that shows pages on d.
 func NewSlider(d panel, cfg SliderConfig, pages PageConfig) *Slider {
-	return &Slider{
-		d:          d,
-		cfg:        cfg,
-		pages:      pages,
-		idx:        -1,
-		resetTimer: make(chan struct{}, 1),
-		control:    make(chan bool, 1),
-	}
+	return &Slider{d: d, cfg: cfg, pages: pages, idx: -1}
 }
 
 // WithTransition animates the change of pages. out and in are applied to the
@@ -60,121 +54,89 @@ func (s *Slider) WithTransition(out, in Mover) *Slider {
 	return s
 }
 
-// Enable resumes page cycling after a call to Disable.
-func (s *Slider) Enable() { s.setControl(true) }
-
-// Disable stops page cycling and clears the display.
-func (s *Slider) Disable() { s.setControl(false) }
-
-// Enabled reports whether page cycling was last asked to be on.
-func (s *Slider) Enabled() bool { return !s.disabled.Load() }
-
-// setControl sends v to the control channel, replacing any pending value so
-// the most recent call always wins.
-func (s *Slider) setControl(v bool) {
-	s.disabled.Store(!v)
-	for {
-		select {
-		case s.control <- v:
-			return
-		default:
-		}
-		// Drop the pending value, unless Auto has just taken it.
-		select {
-		case <-s.control:
-		default:
-		}
-	}
-}
-
-// advance renders and shows the next page. The caller must hold s.mu.
-func (s *Slider) advance() {
-	idx := int(atomic.AddInt64(&s.idx, 1)) % len(pages)
-	img := s.d.RenderImage(pages[idx](s.pages))
-	if s.outgoing != nil && s.lastImage != nil {
-		frame := time.Duration(s.cfg.TransitionFrameMs) * time.Millisecond
-		s.d.Animate(s.lastImage, img, s.outgoing, s.incoming, s.cfg.TransitionSteps, frame)
-	} else {
-		s.d.Show(img)
-	}
-	s.lastImage = img
-}
-
-// Next renders the next page and resets the auto-advance timer (thread-safe).
-// It does nothing while the slider is disabled, so that the display stays blank.
-func (s *Slider) Next() {
+// Auto shows the first page, unless the slider is disabled, and then advances
+// at the configured interval.
+func (s *Slider) Auto() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.Enabled() {
+	s.timer = time.AfterFunc(s.interval(), s.tick)
+	if s.disabled {
+		s.timer.Stop()
 		return
 	}
 	s.advance()
-	// Signal Auto to reset its timer. If a signal is already pending the
-	// timer will be reset regardless, so a simple non-blocking send suffices.
-	select {
-	case s.resetTimer <- struct{}{}:
-	default:
-	}
 }
 
-// Auto shows the first page immediately, then advances at the configured interval.
-// It pauses when Disable is called and resumes when Enable is called. A slider
-// that was disabled before Auto started stays blank until it is enabled.
-func (s *Slider) Auto() {
+// Next shows the next page, and starts the interval anew. It does nothing while
+// the slider is disabled, so that the display stays blank.
+func (s *Slider) Next() {
 	s.mu.Lock()
-	if s.Enabled() {
+	defer s.mu.Unlock()
+	if !s.disabled {
 		s.advance()
 	}
-	s.mu.Unlock()
+}
 
-	d := time.Duration(s.cfg.Time * float64(time.Second))
-	timer := time.NewTimer(d)
-
-	for {
-		select {
-		case <-timer.C:
-			s.mu.Lock()
-			// If Next ran while we waited for the lock, skip this advance so
-			// the page does not change twice in rapid succession.
-			select {
-			case <-s.resetTimer:
-			default:
-				s.advance()
-			}
-			s.mu.Unlock()
-
-		case <-s.resetTimer:
-			// Next already advanced; just reset the interval.
-			stopTimer(timer)
-
-		case v := <-s.control:
-			if !v {
-				// Disable: stop the timer and clear the display.
-				stopTimer(timer)
-				s.mu.Lock()
-				s.d.Clear()
-				s.lastImage = nil
-				s.mu.Unlock()
-				// Block until re-enabled.
-				for !<-s.control {
-				}
-				// Re-enabled: show first page and start fresh.
-				s.mu.Lock()
-				s.advance()
-				s.mu.Unlock()
-			}
-		}
-
-		timer.Reset(d)
+// Enable shows a page again after Disable, and resumes advancing.
+func (s *Slider) Enable() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.disabled {
+		return
+	}
+	s.disabled = false
+	if s.timer != nil {
+		s.advance()
 	}
 }
 
-// stopTimer stops t and drains its channel if it had already fired.
-func stopTimer(t *time.Timer) {
-	if !t.Stop() {
-		select {
-		case <-t.C:
-		default:
-		}
+// Disable stops advancing and clears the display.
+func (s *Slider) Disable() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.disabled = true
+	if s.timer != nil {
+		s.timer.Stop()
 	}
+	s.d.Clear()
+	s.last = nil
+}
+
+// Enabled reports whether the slider shows pages.
+func (s *Slider) Enabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.disabled
+}
+
+// tick advances when the interval is up.
+func (s *Slider) tick() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Next or Enable may have advanced while tick waited for the lock.
+	if !s.disabled && !time.Now().Before(s.due) {
+		s.advance()
+	}
+}
+
+// advance shows the next page, and restarts the interval if Auto has started.
+// The caller must hold s.mu.
+func (s *Slider) advance() {
+	s.idx = (s.idx + 1) % len(pages)
+	img := s.d.RenderImage(pages[s.idx](s.pages))
+	if s.outgoing != nil && s.last != nil {
+		frame := time.Duration(s.cfg.TransitionFrameMs) * time.Millisecond
+		s.d.Animate(s.last, img, s.outgoing, s.incoming, s.cfg.TransitionSteps, frame)
+	} else {
+		s.d.Show(img)
+	}
+	s.last = img
+	if s.timer != nil {
+		s.due = time.Now().Add(s.interval())
+		s.timer.Reset(s.interval())
+	}
+}
+
+func (s *Slider) interval() time.Duration {
+	return time.Duration(s.cfg.Time * float64(time.Second))
 }
