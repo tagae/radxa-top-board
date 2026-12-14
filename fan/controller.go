@@ -9,12 +9,6 @@ import (
 	"time"
 )
 
-// Drives is the set of drives that the fan cools.
-type Drives interface {
-	Update() // looks for attached drives
-	List() []string
-}
-
 // output receives the duty cycle chosen by the controller.
 type output interface {
 	Write(duty float64)
@@ -35,7 +29,7 @@ var ErrUnavailable = errors.New("fan unavailable")
 // State is what the controller is doing.
 type State struct {
 	Setting Setting // the one in effect
-	Running bool    // whether a speed has been commanded
+	Running bool    // whether there is a fan, and a speed has been commanded
 	Speed   int     // percent commanded
 	Drives  []string
 	Temps   map[string]float64 // by drive, without the unreadable ones
@@ -45,7 +39,7 @@ type State struct {
 // concurrent use.
 type Controller struct {
 	cfg    Config
-	drives Drives
+	drives func() []string
 	temps  func(disks []string) map[string]float64
 
 	mu      sync.Mutex
@@ -55,8 +49,9 @@ type Controller struct {
 	lastDC  float64
 }
 
-// NewController creates a controller that reads temperatures with temps.
-func NewController(cfg Config, drives Drives, temps func(disks []string) map[string]float64) *Controller {
+// NewController creates a controller that lists the drives with drives, and
+// reads their temperatures with temps.
+func NewController(cfg Config, drives func() []string, temps func(disks []string) map[string]float64) *Controller {
 	return &Controller{cfg: cfg, drives: drives, temps: temps, lastDC: -1}
 }
 
@@ -96,15 +91,14 @@ func (c *Controller) State() State {
 	return c.state
 }
 
-// Run opens the PWM output and then adjusts it every poll interval. It
-// returns only if the output cannot be opened.
+// Run opens the PWM output and then adjusts it every poll interval. Without a
+// fan, it still reads the drives, for State. It never returns.
 func (c *Controller) Run() {
-	pwm, err := openPWM()
-	if err != nil {
+	if pwm, err := openPWM(); err != nil {
 		fmt.Fprintf(os.Stderr, "fan init: %v\n", err)
-		return
+	} else {
+		c.attach(pwm)
 	}
-	c.attach(pwm)
 
 	for {
 		c.refresh()
@@ -122,12 +116,12 @@ func (c *Controller) attach(out output) {
 // refresh looks for drives, reads their temperatures and sets the fan.
 func (c *Controller) refresh() {
 	// Read the drives without the lock, so that State never waits for them.
-	c.drives.Update()
-	disks := c.drives.List()
+	disks := c.drives()
 	temps := c.temps(disks)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.state = State{Setting: c.setting, Drives: disks, Temps: temps}
 	if c.out == nil {
 		return
 	}
@@ -136,11 +130,6 @@ func (c *Controller) refresh() {
 		c.lastDC = dc
 		c.out.Write(dc)
 	}
-	c.state = State{
-		Setting: c.setting,
-		Running: true,
-		Speed:   int(math.Round((1 - dc) * 100)),
-		Drives:  disks,
-		Temps:   temps,
-	}
+	c.state.Running = true
+	c.state.Speed = int(math.Round((1 - dc) * 100))
 }

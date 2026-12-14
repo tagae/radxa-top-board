@@ -89,9 +89,8 @@ func (s *Slider) setControl(v bool) {
 
 // advance renders and shows the next page. The caller must hold s.mu.
 func (s *Slider) advance() {
-	p := Build(s.pages)
-	idx := int(atomic.AddInt64(&s.idx, 1)) % len(p)
-	img := s.d.RenderImage(p[idx])
+	idx := int(atomic.AddInt64(&s.idx, 1)) % len(pages)
+	img := s.d.RenderImage(pages[idx](s.pages))
 	if s.outgoing != nil && s.lastImage != nil {
 		frame := time.Duration(s.cfg.TransitionFrameMs) * time.Millisecond
 		s.d.Animate(s.lastImage, img, s.outgoing, s.incoming, s.cfg.TransitionSteps, frame)

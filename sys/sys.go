@@ -6,9 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
-	"time"
 
 	"github.com/anatol/smart.go"
 )
@@ -124,46 +122,6 @@ func DriveTemps(disks []string) map[string]float64 {
 	return temps
 }
 
-// --- Disk info and temperature with caching ---
-
-var diskTempCache struct {
-	mu   sync.Mutex
-	keys []string
-	vals []string
-	when time.Time
-}
-
-// GetDiskTemps returns SATA drive labels and formatted temperatures, cached for 30s.
-func GetDiskTemps(disks []string) (keys []string, vals []string) {
-	diskTempCache.mu.Lock()
-	defer diskTempCache.mu.Unlock()
-
-	if time.Since(diskTempCache.when) > 30*time.Second {
-		temps := DriveTemps(disks)
-		var k, v []string
-		for _, disk := range disks {
-			k = append(k, disk)
-			if t, ok := temps[disk]; ok {
-				v = append(v, fmt.Sprintf("%.0f°C", t))
-			} else {
-				v = append(v, "N/A")
-			}
-		}
-		diskTempCache.keys = k
-		diskTempCache.vals = v
-		diskTempCache.when = time.Now()
-	}
-
-	return diskTempCache.keys, diskTempCache.vals
-}
-
-var diskInfoCache struct {
-	mu   sync.Mutex
-	keys []string
-	vals []string
-	when time.Time
-}
-
 // DiskUsagePct returns the used-space percentage for the filesystem at path.
 func DiskUsagePct(path string) string {
 	var stat syscall.Statfs_t
@@ -189,31 +147,17 @@ func MountpointOf(dev string) string {
 	return ""
 }
 
-// GetDiskUsage returns disk labels and usage percentages, cached for 30s.
+// GetDiskUsage returns labels and usage percentages of the root filesystem and of disks.
 func GetDiskUsage(disks []string) (keys []string, vals []string) {
-	diskInfoCache.mu.Lock()
-	defer diskInfoCache.mu.Unlock()
-
-	if time.Since(diskInfoCache.when) > 30*time.Second {
-		k := []string{"root"}
-		v := []string{DiskUsagePct("/")}
-
-		for _, disk := range disks {
-			mp := MountpointOf("/dev/" + disk)
-			var pct string
-			if mp == "" {
-				pct = "N/A"
-			} else {
-				pct = DiskUsagePct(mp)
-			}
-			k = append(k, disk)
-			v = append(v, pct)
+	keys = []string{"root"}
+	vals = []string{DiskUsagePct("/")}
+	for _, disk := range disks {
+		pct := "N/A"
+		if mp := MountpointOf("/dev/" + disk); mp != "" {
+			pct = DiskUsagePct(mp)
 		}
-
-		diskInfoCache.keys = k
-		diskInfoCache.vals = v
-		diskInfoCache.when = time.Now()
+		keys = append(keys, disk)
+		vals = append(vals, pct)
 	}
-
-	return diskInfoCache.keys, diskInfoCache.vals
+	return keys, vals
 }

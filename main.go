@@ -45,10 +45,7 @@ func serveCmd(configPath, fontDir, socketPath *string) *cobra.Command {
 		Use:   "serve",
 		Short: "Start the fan and display service",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg := LoadConfig(*configPath)
-			drives := &sys.Drives{}
-			drives.Update()
-			return serve(cfg, drives, *fontDir, *socketPath)
+			return serve(LoadConfig(*configPath), *fontDir, *socketPath)
 		},
 	}
 }

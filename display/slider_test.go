@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"radxa-top-board/fan"
 )
 
 func TestLatestControlCallWins(t *testing.T) {
@@ -67,7 +69,7 @@ func await(t *testing.T, ch <-chan struct{}, what string) {
 
 // A long interval keeps the slider from advancing by itself during a test.
 func testSlider(p *fakePanel) *Slider {
-	return NewSlider(p, SliderConfig{Time: 3600}, PageConfig{GetDisks: func() []string { return nil }})
+	return NewSlider(p, SliderConfig{Time: 3600}, PageConfig{FanState: func() fan.State { return fan.State{} }})
 }
 
 func TestNextShowsAPageUnlessDisabled(t *testing.T) {

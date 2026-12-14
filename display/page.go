@@ -3,34 +3,36 @@ package display
 import (
 	"fmt"
 
+	"radxa-top-board/fan"
 	"radxa-top-board/sys"
 )
 
 // PageConfig says what the pages show.
 type PageConfig struct {
 	FTemp    bool
-	GetDisks func() []string
+	FanState func() fan.State // the drives and their temperatures
 }
 
-// Build returns the current set of display pages.
-func Build(cfg PageConfig) []Page {
-	return []Page{
-		{
-			{X: 0, Y: 0, Text: sys.GetUptime()},
-			{X: 0, Y: 11, Text: sys.GetCPUTemp(cfg.FTemp)},
-			{X: 0, Y: 21, Text: sys.GetIP()},
-		},
-		{
-			{X: 0, Y: 2, Text: sys.GetCPULoad()},
-			{X: 0, Y: 18, Text: sys.GetMemory()},
-		},
-		diskUsage(cfg),
-		diskTemps(cfg),
+// pages are shown in turn. Each is worked out when it is shown.
+var pages = []func(PageConfig) Page{system, load, diskUsage, diskTemps}
+
+func system(cfg PageConfig) Page {
+	return Page{
+		{X: 0, Y: 0, Text: sys.GetUptime()},
+		{X: 0, Y: 11, Text: sys.GetCPUTemp(cfg.FTemp)},
+		{X: 0, Y: 21, Text: sys.GetIP()},
+	}
+}
+
+func load(PageConfig) Page {
+	return Page{
+		{X: 0, Y: 2, Text: sys.GetCPULoad()},
+		{X: 0, Y: 18, Text: sys.GetMemory()},
 	}
 }
 
 func diskUsage(cfg PageConfig) Page {
-	keys, vals := sys.GetDiskUsage(cfg.GetDisks())
+	keys, vals := sys.GetDiskUsage(cfg.FanState().Drives)
 	if len(keys) == 0 {
 		return Page{{X: 0, Y: 10, Text: "Disk: N/A"}}
 	}
@@ -63,7 +65,15 @@ func diskUsage(cfg PageConfig) Page {
 }
 
 func diskTemps(cfg PageConfig) Page {
-	keys, vals := sys.GetDiskTemps(cfg.GetDisks())
+	state := cfg.FanState()
+	var keys, vals []string
+	for _, drive := range state.Drives {
+		val := "N/A"
+		if t, ok := state.Temps[drive]; ok {
+			val = fmt.Sprintf("%.0f°C", t)
+		}
+		keys, vals = append(keys, drive), append(vals, val)
+	}
 	if len(keys) == 0 {
 		return Page{{X: 0, Y: 10, Text: "Temp: N/A"}}
 	}

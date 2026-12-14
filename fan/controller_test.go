@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-type fakeDrives struct{ attached, listed []string }
-
-func (f *fakeDrives) Update()        { f.listed = f.attached }
-func (f *fakeDrives) List() []string { return f.listed }
-
 type recorder []float64
 
 func (r *recorder) Write(duty float64) { *r = append(*r, duty) }
@@ -26,19 +21,23 @@ func allAt(temp *float64) func([]string) map[string]float64 {
 	}
 }
 
-func newTestController(drives Drives, temp *float64) *Controller {
+// newTestController cools the drives that *attached names when it looks.
+func newTestController(attached *[]string, temp *float64) *Controller {
+	drives := func() []string { return *attached }
 	return NewController(Config{OffTemp: 40, FullTemp: 60}, drives, allAt(temp))
 }
 
+func attached(names ...string) *[]string { return &names }
+
 func TestRefreshLooksForNewDrives(t *testing.T) {
 	temp := 50.0
-	drives := &fakeDrives{}
+	drives := attached()
 	c := newTestController(drives, &temp)
 	var out recorder
 	c.attach(&out)
 
 	c.refresh() // no drives yet
-	drives.attached = []string{"sda"}
+	*drives = []string{"sda"}
 	c.refresh() // a drive appeared
 	c.refresh() // nothing changed, so nothing is written
 
@@ -49,7 +48,7 @@ func TestRefreshLooksForNewDrives(t *testing.T) {
 
 func TestSettingsApplyAtOnce(t *testing.T) {
 	temp := 50.0
-	c := newTestController(&fakeDrives{attached: []string{"sda"}}, &temp)
+	c := newTestController(attached("sda"), &temp)
 	var out recorder
 	c.attach(&out)
 
@@ -65,7 +64,7 @@ func TestSettingsApplyAtOnce(t *testing.T) {
 
 func TestAFanSwitchedOffStillCoolsHotDrives(t *testing.T) {
 	temp := 50.0
-	c := newTestController(&fakeDrives{attached: []string{"sda"}}, &temp)
+	c := newTestController(attached("sda"), &temp)
 	var out recorder
 	c.attach(&out)
 
@@ -82,10 +81,11 @@ func TestAFanSwitchedOffStillCoolsHotDrives(t *testing.T) {
 
 func TestStateDescribesWhatIsCommanded(t *testing.T) {
 	temp := 46.0
-	c := newTestController(&fakeDrives{attached: []string{"sda"}}, &temp)
+	c := newTestController(attached("sda"), &temp)
 
-	if got := c.State(); got.Running {
-		t.Errorf("State() before running = %+v, want not running", got)
+	c.refresh()
+	if got := c.State(); got.Running || got.Temps["sda"] != 46 {
+		t.Errorf("State() without a fan = %+v, want the drives, and not running", got)
 	}
 	c.attach(&recorder{})
 	setting := Setting{Manual: true, Speed: 70}
@@ -105,7 +105,7 @@ func TestStateDescribesWhatIsCommanded(t *testing.T) {
 
 func TestSetNeedsAFan(t *testing.T) {
 	temp := 46.0
-	c := newTestController(&fakeDrives{}, &temp)
+	c := newTestController(attached(), &temp)
 
 	if err := c.Set(off); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("Set() error = %v, want %v", err, ErrUnavailable)

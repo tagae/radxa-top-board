@@ -15,8 +15,8 @@ import (
 	"radxa-top-board/sys"
 )
 
-func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
-	controller := fan.NewController(cfg.Fan, drives, sys.DriveTemps)
+func serve(cfg *Config, fontDir, socketPath string) error {
+	controller := fan.NewController(cfg.Fan, sys.ListDrives, sys.DriveTemps)
 
 	// Try to initialize the display (top board), whether the config has it
 	// start on or off, so that it can be turned on later. When init fails
@@ -30,13 +30,13 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 	control := &server.Server{Invoker: invoker, Fan: controller}
 	if oled == nil {
 		// Headless: no button or pages, only the socket and fan control
-		// (blocks).
+		// (never returns).
 		go serveControl(control, socketPath)
 		controller.Run()
 		return nil
 	}
 
-	slider := newSlider(oled, cfg, drives)
+	slider := newSlider(oled, cfg, controller)
 	// The config only says how the display starts. Clients of the socket
 	// turn it on and off from then on.
 	if !cfg.Display.Enabled {
@@ -79,10 +79,10 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 	return nil
 }
 
-func newSlider(oled *display.Display, cfg *Config, drives *sys.Drives) *display.Slider {
+func newSlider(oled *display.Display, cfg *Config, controller *fan.Controller) *display.Slider {
 	slider := display.NewSlider(oled, cfg.Slider, display.PageConfig{
 		FTemp:    cfg.Display.FTemp,
-		GetDisks: drives.List,
+		FanState: controller.State,
 	})
 	if out, ok := transitions.Movers[cfg.Slider.TransitionOut]; ok {
 		if in, ok := transitions.Movers[cfg.Slider.TransitionIn]; ok {
