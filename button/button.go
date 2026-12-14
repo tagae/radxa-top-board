@@ -4,7 +4,6 @@ package button
 import (
 	"fmt"
 	"os"
-	"regexp"
 	"strconv"
 	"time"
 
@@ -19,58 +18,76 @@ type Config struct {
 	PressTime       float64
 }
 
-// read monitors the button GPIO and returns when a press pattern
-// (click, twice, or press) is recognised.
-func read(chipName string, lineNum int, patterns map[string]*regexp.Regexp, size int) string {
-	line, err := gpiocdev.RequestLine(chipName, lineNum, gpiocdev.AsOutput(1))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "button GPIO %s/%d: %v\n", chipName, lineNum, err)
-		time.Sleep(time.Second)
-		return "none"
-	}
-	defer line.Close()
-
-	s := ""
-	for {
-		v, err := line.Value()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "button GPIO read: %v\n", err)
-		}
-		s += strconv.Itoa(v)
-		if len(s) > size {
-			s = s[len(s)-size:]
-		}
-
-		for name, pat := range patterns {
-			if pat.MatchString(s) {
-				return name
-			}
-		}
-
-		time.Sleep(100 * time.Millisecond)
-	}
-}
+// The kernel ignores changes of the line that are shorter than this, which are contact bounce.
+const debounce = 20 * time.Millisecond
 
 // Watch continuously monitors the hardware button and sends recognised events
-// ("click", "twice", "press") to events, or "none" when the button cannot be
-// accessed. It never returns.
+// ("click", "twice", "press") to events. It never returns.
+//
+// The button pulls the line down when pressed. The kernel wakes Watch only when
+// the line changes, and the timing comes from when it changed.
 func Watch(cfg Config, events chan<- string) {
-	size := int(cfg.PressTime * 10)
-	wait := int(cfg.DoubleClickTime * 10)
-
-	patterns := map[string]*regexp.Regexp{
-		"click": regexp.MustCompile(fmt.Sprintf(`1+0+1{%d,}`, wait)),
-		"twice": regexp.MustCompile(`1+0+1+0+1{3,}`),
-		"press": regexp.MustCompile(fmt.Sprintf(`1+0{%d,}`, size)),
-	}
-
 	chipName := pin.ChipName(os.Getenv("BUTTON_CHIP"))
 	lineNum, err := strconv.Atoi(os.Getenv("BUTTON_LINE"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: BUTTON_LINE not set or invalid, defaulting to 0\n")
 	}
 
+	edges := make(chan edge, 16)
+	onEvent := func(e gpiocdev.LineEvent) {
+		edges <- edge{at: e.Timestamp, down: e.Type == gpiocdev.LineEventFallingEdge}
+	}
+	// A busy line may free up, so ask again, and complain once.
+	for first := true; ; first = false {
+		line, err := gpiocdev.RequestLine(chipName, lineNum,
+			gpiocdev.WithConsumer("radxa-top-board"),
+			gpiocdev.AsInput,
+			gpiocdev.WithPullUp,
+			gpiocdev.WithBothEdges,
+			gpiocdev.WithDebounce(debounce),
+			gpiocdev.WithEventHandler(onEvent),
+		)
+		if err == nil {
+			defer line.Close()
+			break
+		}
+		if first {
+			fmt.Fprintf(os.Stderr, "button GPIO %s/%d: %v\n", chipName, lineNum, err)
+		}
+		time.Sleep(time.Second)
+	}
+
+	recognise(seconds(cfg.DoubleClickTime), seconds(cfg.PressTime), edges, events)
+}
+
+func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
+
+// recognise reports the patterns that the edges make up. It returns when edges is closed.
+func recognise(doubleClick, press time.Duration, edges <-chan edge, events chan<- string) {
+	r := newRecognizer(doubleClick, press)
+	var last time.Duration // when the latest edge came, which the deadline is counted from
+
 	for {
-		events <- read(chipName, lineNum, patterns, size)
+		var timeout <-chan time.Time // stays silent when no pattern is waiting to be settled
+		if due, ok := r.deadline(); ok {
+			timeout = time.After(due - last)
+		}
+
+		var settled []string
+		select {
+		case e, ok := <-edges:
+			if !ok {
+				return
+			}
+			last = e.at
+			settled = r.move(e)
+		case <-timeout:
+			due, _ := r.deadline()
+			last = due
+			settled = r.expire(due)
+		}
+		for _, name := range settled {
+			events <- name
+		}
 	}
 }
