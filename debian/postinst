@@ -16,7 +16,6 @@ model=$(tr -d '\0' </proc/device-tree/model)
 case "$model" in
 "Raspberry Pi 5"*)
   raspi-config nonint do_i2c 0 >/dev/null || true
-  cp /usr/share/radxa-top-board/env/rpi5.env /etc/radxa-top-board.env
   systemctl start radxa-top-board.service
   ;;
 *)

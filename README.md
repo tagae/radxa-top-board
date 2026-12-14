@@ -24,7 +24,7 @@ make deb VERSION=0.4
 Run the controller locally:
 
 ```shell
-env $(cat env/rpi5.env | grep -v '^#') go run . serve
+go run . serve
 ```
 
 

@@ -1,7 +1,5 @@
 #!/bin/sh -e
 
-rm /etc/radxa-top-board.env > /dev/null || true
-
 systemctl stop radxa-top-board.service
 systemctl disable radxa-top-board.service
 

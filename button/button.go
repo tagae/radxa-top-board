@@ -4,12 +4,15 @@ package button
 import (
 	"fmt"
 	"os"
-	"strconv"
 	"time"
 
-	"radxa-top-board/pin"
-
 	"github.com/warthog618/go-gpiocdev"
+)
+
+// The button is on GPIO 17 of the Raspberry Pi 5 (header pin 11).
+const (
+	chip = "gpiochip0"
+	line = 17
 )
 
 // Config sets the timing of the press patterns, in seconds.
@@ -27,19 +30,13 @@ const debounce = 20 * time.Millisecond
 // The button pulls the line down when pressed. The kernel wakes Watch only when
 // the line changes, and the timing comes from when it changed.
 func Watch(cfg Config, events chan<- string) {
-	chipName := pin.ChipName(os.Getenv("BUTTON_CHIP"))
-	lineNum, err := strconv.Atoi(os.Getenv("BUTTON_LINE"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: BUTTON_LINE not set or invalid, defaulting to 0\n")
-	}
-
 	edges := make(chan edge, 16)
 	onEvent := func(e gpiocdev.LineEvent) {
 		edges <- edge{at: e.Timestamp, down: e.Type == gpiocdev.LineEventFallingEdge}
 	}
 	// A busy line may free up, so ask again, and complain once.
 	for first := true; ; first = false {
-		line, err := gpiocdev.RequestLine(chipName, lineNum,
+		l, err := gpiocdev.RequestLine(chip, line,
 			gpiocdev.WithConsumer("radxa-top-board"),
 			gpiocdev.AsInput,
 			gpiocdev.WithPullUp,
@@ -48,11 +45,11 @@ func Watch(cfg Config, events chan<- string) {
 			gpiocdev.WithEventHandler(onEvent),
 		)
 		if err == nil {
-			defer line.Close()
+			defer l.Close()
 			break
 		}
 		if first {
-			fmt.Fprintf(os.Stderr, "button GPIO %s/%d: %v\n", chipName, lineNum, err)
+			fmt.Fprintf(os.Stderr, "button GPIO %s/%d: %v\n", chip, line, err)
 		}
 		time.Sleep(time.Second)
 	}

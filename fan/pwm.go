@@ -3,17 +3,20 @@ package fan
 import (
 	"fmt"
 	"os"
-	"strconv"
 	"sync"
 	"time"
-
-	"radxa-top-board/pin"
 
 	"github.com/warthog618/go-gpiocdev"
 )
 
 // period is the PWM cycle duration in seconds.
 const period = 0.013
+
+// The fan is on GPIO 27 of the Raspberry Pi 5 (header pin 13).
+const (
+	chip = "gpiochip0"
+	line = 27
+)
 
 // PWM drives the fan with software pulse-width modulation on a GPIO line.
 type PWM struct {
@@ -23,30 +26,16 @@ type PWM struct {
 	offTime float64
 }
 
-// openPWM requests the GPIO line named by FAN_CHIP and FAN_LINE, and starts
-// at half speed. Pulses are generated only while the process lives.
+// openPWM requests the GPIO line of the fan, and starts at half speed. Pulses
+// are generated only while the process lives.
 func openPWM() (*PWM, error) {
-	line, err := requestLine()
+	l, err := gpiocdev.RequestLine(chip, line, gpiocdev.AsOutput(0))
 	if err != nil {
-		return nil, fmt.Errorf("GPIO PWM init: %w", err)
+		return nil, fmt.Errorf("fan GPIO %s/%d: %w", chip, line, err)
 	}
-	p := &PWM{line: line, onTime: period / 2, offTime: period / 2}
+	p := &PWM{line: l, onTime: period / 2, offTime: period / 2}
 	go p.run()
 	return p, nil
-}
-
-func requestLine() (*gpiocdev.Line, error) {
-	chipName := pin.ChipName(os.Getenv("FAN_CHIP"))
-	lineNum, err := strconv.Atoi(os.Getenv("FAN_LINE"))
-	if err != nil {
-		return nil, fmt.Errorf("invalid FAN_LINE: %v", err)
-	}
-
-	line, err := gpiocdev.RequestLine(chipName, lineNum, gpiocdev.AsOutput(0))
-	if err != nil {
-		return nil, fmt.Errorf("request fan GPIO %s/%d: %w", chipName, lineNum, err)
-	}
-	return line, nil
 }
 
 func (p *PWM) run() {

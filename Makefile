@@ -9,7 +9,6 @@ BUILDDIR := build/$(PACKAGE)
 DEB      := $(PACKAGE)_$(VERSION)_$(ARCH).deb
 BIN      := $(PACKAGE)
 
-ENVFILES := $(wildcard env/*.env)
 DEBFILES := debian/control debian/postinst debian/prerm debian/conffiles \
 			debian/radxa-top-board.service
 
@@ -32,7 +31,7 @@ $(BIN): $(GOFILES) go.mod go.sum
 # Assemble the deb tree and package it.
 deb: $(DEB)
 
-$(DEB): $(BIN) $(ENVFILES) $(DEBFILES) radxa-top-board.conf
+$(DEB): $(BIN) $(DEBFILES) radxa-top-board.conf
 	rm -rf $(BUILDDIR)
 
 	# -- DEBIAN metadata --
@@ -46,11 +45,6 @@ $(DEB): $(BIN) $(ENVFILES) $(DEBFILES) radxa-top-board.conf
 	# -- Binary --
 	install -d            $(BUILDDIR)/usr/bin
 	install -m 755 $(BIN) $(BUILDDIR)/usr/bin/
-
-	# -- Hardware env files --
-	install -d $(BUILDDIR)/usr/share/radxa-top-board/env
-	install -m 644 env/*.env \
-		$(BUILDDIR)/usr/share/radxa-top-board/env/
 
 	# -- Configuration --
 	install -d          $(BUILDDIR)/etc

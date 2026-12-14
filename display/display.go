@@ -3,14 +3,20 @@ package display
 import (
 	"fmt"
 	"image"
-	"os"
 	"time"
 	"unicode/utf8"
 
 	"radxa-top-board/display/font"
-	"radxa-top-board/pin"
 
 	"github.com/warthog618/go-gpiocdev"
+)
+
+// The display is wired to the Raspberry Pi 5: its reset line is GPIO 23
+// (header pin 16), and it talks over the I2C bus of header pins 3 and 5.
+const (
+	resetChip = "gpiochip0"
+	resetLine = 23
+	i2cBus    = "/dev/i2c-1"
 )
 
 // Item is a text element to render at a given position.
@@ -38,7 +44,6 @@ type Display struct {
 // I2C, and loads the PSF fonts from fontDir.
 func New(cfg Config, fontDir string) (*Display, error) {
 	// Reset the display via GPIO.
-	resetChip, resetLine := pin.ParsePin(os.Getenv("OLED_RESET"))
 	rst, err := gpiocdev.RequestLine(resetChip, resetLine, gpiocdev.AsOutput(1))
 	if err != nil {
 		return nil, fmt.Errorf("reset GPIO: %w", err)
@@ -51,8 +56,7 @@ func New(cfg Config, fontDir string) (*Display, error) {
 	time.Sleep(10 * time.Millisecond)
 
 	// Open I2C and init SSD1306.
-	i2cDev := pin.I2CBus()
-	dev, err := newSSD1306(i2cDev, 128, 32)
+	dev, err := newSSD1306(i2cBus, 128, 32)
 	if err != nil {
 		rst.Close()
 		return nil, fmt.Errorf("SSD1306: %w", err)
