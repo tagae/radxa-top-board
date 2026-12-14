@@ -3,14 +3,11 @@ name: Continuous Integration
 on:
   push:
     branches:
-      - '**'
+      - main
   pull_request:
-    branches:
-      - '**'
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   build:
@@ -25,10 +22,11 @@ jobs:
       - name: Test
         run: make test
   release:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
     needs: build
-    outputs:
-      version: ${{ steps.semantic.outputs.version }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,19 +35,16 @@ jobs:
         id: semantic
         with:
           github-token: ${{ github.token }}
-  publish:
-    needs: release
-    if: ${{ needs.release.outputs.version != '' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
+        if: steps.semantic.outputs.version != ''
         with:
           go-version-file: go.mod
       - name: Build Debian package
-        run: make deb VERSION=${{ needs.release.outputs.version }}
+        if: steps.semantic.outputs.version != ''
+        run: make deb VERSION=${{ steps.semantic.outputs.version }}
       - name: Upload Debian package to release
+        if: steps.semantic.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload v${{ needs.release.outputs.version }} radxa-top-board_${{ needs.release.outputs.version }}_*.deb
+        run: gh release upload v${{ steps.semantic.outputs.version }} radxa-top-board_${{ steps.semantic.outputs.version }}_*.deb
