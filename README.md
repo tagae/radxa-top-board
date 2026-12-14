@@ -48,6 +48,10 @@ The installed service uses `/run/radxa-top-board.sock`, which root and the membe
 A manual speed lasts until the service restarts. It gives way to full speed when a drive reaches
 `full-temp` or no drive temperature can be read, also after switching the fan off with the button.
 
+`enabled` under `[display]` in the configuration only says how the display starts. An attached display
+can be turned on and off at any time, also when it started off, and the button does nothing while it
+is off. Without a display, `/status` reports it as not `available` and changes to it are refused.
+
 ```shell
 curl --unix-socket radxa-top-board.sock http://localhost/status
 ```

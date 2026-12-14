@@ -38,8 +38,8 @@ type Drive struct {
 
 // Display describes the display of the top board.
 type Display struct {
-	Available bool `json:"available"`
-	Enabled   bool `json:"enabled"`
+	Available bool `json:"available"` // a display is attached and was set up at startup
+	Enabled   bool `json:"enabled"`   // it shows pages, rather than staying blank
 }
 
 // FanRequest changes the fan mode. The service may command a higher speed

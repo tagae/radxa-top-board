@@ -19,21 +19,18 @@ import (
 func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 	controller := fan.NewController(cfg.Fan, drives, sys.DriveTemps)
 
-	// Try to initialize the display (top board). Skipped when disabled
-	// in config, or when init fails (no I2C bus, no display attached);
-	// in both cases the service runs in headless mode with fan control only.
-	var oled *display.Display
-	if cfg.Display.Enabled {
-		var err error
-		oled, err = display.New(display.Config{
-			Rotate:     cfg.Display.Rotate,
-			Font:       cfg.Display.Font,
-			FontMedium: cfg.Display.FontMedium,
-			FontLarge:  cfg.Display.FontLarge,
-		}, fontDir)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "display init failed (headless mode): %v\n", err)
-		}
+	// Try to initialize the display (top board), whether the config has it
+	// start on or off, so that it can be turned on later. When init fails
+	// (no I2C bus, no display attached) the service runs in headless mode
+	// with fan control only.
+	oled, err := display.New(display.Config{
+		Rotate:     cfg.Display.Rotate,
+		Font:       cfg.Display.Font,
+		FontMedium: cfg.Display.FontMedium,
+		FontLarge:  cfg.Display.FontLarge,
+	}, fontDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "display init failed (headless mode): %v\n", err)
 	}
 	invoker := &command.Invoker{}
 	control := &server.Server{Invoker: invoker, Fan: controller}
@@ -46,6 +43,11 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 	}
 
 	slider := newSlider(oled, cfg, drives)
+	// The config only says how the display starts. Clients of the socket
+	// turn it on and off from then on.
+	if !cfg.Display.Enabled {
+		slider.Disable()
+	}
 	control.Screen = slider
 
 	// What the button can do is listed here, and what clients of the socket
@@ -79,7 +81,9 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
 
-	oled.Goodbye()
+	if slider.Enabled() {
+		oled.Goodbye()
+	}
 	oled.Close()
 	return nil
 }

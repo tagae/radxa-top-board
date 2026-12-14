@@ -7,9 +7,17 @@ import (
 	"time"
 )
 
+// panel is what a Slider needs of a display.
+type panel interface {
+	RenderImage(Page) *image.Gray
+	Show(*image.Gray)
+	Animate(old, new *image.Gray, out, in Mover, steps int, frameDelay time.Duration)
+	Clear()
+}
+
 // Slider cycles through display pages with optional animated transitions.
 type Slider struct {
-	d          *Display
+	d          panel
 	cfg        PageConfig
 	mu         sync.Mutex  // guards the display and lastImage
 	disabled   atomic.Bool // what was last asked for
@@ -24,7 +32,7 @@ type Slider struct {
 }
 
 // NewSlider creates a Slider for the given display and page configuration.
-func NewSlider(d *Display, cfg PageConfig) *Slider {
+func NewSlider(d panel, cfg PageConfig) *Slider {
 	return &Slider{
 		d:          d,
 		cfg:        cfg,
@@ -86,8 +94,13 @@ func (s *Slider) advance() {
 }
 
 // Next renders the next page and resets the auto-advance timer (thread-safe).
+// It does nothing while the slider is disabled, so that the display stays blank.
 func (s *Slider) Next() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.Enabled() {
+		return
+	}
 	s.advance()
 	// Signal Auto to reset its timer. If a signal is already pending the
 	// timer will be reset regardless, so a simple non-blocking send suffices.
@@ -95,14 +108,16 @@ func (s *Slider) Next() {
 	case s.resetTimer <- struct{}{}:
 	default:
 	}
-	s.mu.Unlock()
 }
 
 // Auto shows the first page immediately, then advances at the configured interval.
-// It pauses when Disable is called and resumes when Enable is called.
+// It pauses when Disable is called and resumes when Enable is called. A slider
+// that was disabled before Auto started stays blank until it is enabled.
 func (s *Slider) Auto() {
 	s.mu.Lock()
-	s.advance()
+	if s.Enabled() {
+		s.advance()
+	}
 	s.mu.Unlock()
 
 	d := time.Duration(s.cfg.SliderTime * float64(time.Second))

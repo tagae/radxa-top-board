@@ -1,6 +1,11 @@
 package display
 
-import "testing"
+import (
+	"image"
+	"sync"
+	"testing"
+	"time"
+)
 
 func TestLatestControlCallWins(t *testing.T) {
 	s := NewSlider(nil, PageConfig{})
@@ -17,4 +22,94 @@ func TestLatestControlCallWins(t *testing.T) {
 	if !<-s.control {
 		t.Error("pending control = disable, want enable")
 	}
+}
+
+// fakePanel records what the slider does to a display.
+type fakePanel struct {
+	shown   chan struct{}
+	cleared chan struct{}
+	mu      sync.Mutex
+	shows   int
+}
+
+func newFakePanel() *fakePanel {
+	return &fakePanel{shown: make(chan struct{}, 100), cleared: make(chan struct{}, 100)}
+}
+
+func (p *fakePanel) RenderImage(Page) *image.Gray { return image.NewGray(image.Rect(0, 0, 128, 32)) }
+
+func (p *fakePanel) Show(*image.Gray) {
+	p.mu.Lock()
+	p.shows++
+	p.mu.Unlock()
+	p.shown <- struct{}{}
+}
+
+func (p *fakePanel) Animate(_, _ *image.Gray, _, _ Mover, _ int, _ time.Duration) {}
+
+func (p *fakePanel) Clear() { p.cleared <- struct{}{} }
+
+func (p *fakePanel) showCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.shows
+}
+
+// await fails the test unless something arrives on ch soon.
+func await(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+// A long interval keeps the slider from advancing by itself during a test.
+func testSlider(p *fakePanel) *Slider {
+	return NewSlider(p, PageConfig{SliderTime: 3600, GetDisks: func() []string { return nil }})
+}
+
+func TestNextShowsAPageUnlessDisabled(t *testing.T) {
+	p := newFakePanel()
+	s := testSlider(p)
+
+	s.Next()
+	if got := p.showCount(); got != 1 {
+		t.Fatalf("pages shown by Next = %d, want 1", got)
+	}
+
+	s.Disable()
+	s.Next()
+	if got := p.showCount(); got != 1 {
+		t.Errorf("pages shown after Disable and Next = %d, want 1", got)
+	}
+}
+
+func TestAnAlreadyDisabledSliderStaysBlankUntilEnabled(t *testing.T) {
+	p := newFakePanel()
+	s := testSlider(p)
+	s.Disable()
+
+	go s.Auto()
+	await(t, p.cleared, "the display to be cleared")
+	if got := p.showCount(); got != 0 {
+		t.Fatalf("pages shown by a disabled slider = %d, want 0", got)
+	}
+
+	s.Enable()
+	await(t, p.shown, "a page after Enable")
+}
+
+func TestAnEnabledSliderShowsAPageAtOnceAndCanBeSwitchedOffAndOn(t *testing.T) {
+	p := newFakePanel()
+	s := testSlider(p)
+
+	go s.Auto()
+	await(t, p.shown, "the first page")
+
+	s.Disable()
+	await(t, p.cleared, "the display to be cleared")
+	s.Enable()
+	await(t, p.shown, "a page after Enable")
 }
