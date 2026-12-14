@@ -8,7 +8,7 @@ import (
 )
 
 func TestLatestControlCallWins(t *testing.T) {
-	s := NewSlider(nil, PageConfig{})
+	s := NewSlider(nil, SliderConfig{}, PageConfig{})
 
 	s.Disable()
 	if s.Enabled() {
@@ -67,7 +67,7 @@ func await(t *testing.T, ch <-chan struct{}, what string) {
 
 // A long interval keeps the slider from advancing by itself during a test.
 func testSlider(p *fakePanel) *Slider {
-	return NewSlider(p, PageConfig{SliderTime: 3600, GetDisks: func() []string { return nil }})
+	return NewSlider(p, SliderConfig{Time: 3600}, PageConfig{GetDisks: func() []string { return nil }})
 }
 
 func TestNextShowsAPageUnlessDisabled(t *testing.T) {

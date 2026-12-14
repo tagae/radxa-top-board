@@ -19,6 +19,22 @@ const (
 	i2cBus    = "/dev/i2c-1"
 )
 
+// The size of the display, in pixels.
+const (
+	width  = 128
+	height = 32
+)
+
+// Config is the [display] section of the configuration file.
+type Config struct {
+	Enabled    bool   `ini:"enabled"` // whether pages show when the service starts
+	Rotate     bool   `ini:"rotate"`  // by 180°
+	FTemp      bool   `ini:"f-temp"`  // in Fahrenheit
+	Font       string `ini:"font"`    // file names in the fonts directory
+	FontMedium string `ini:"font-medium"`
+	FontLarge  string `ini:"font-large"`
+}
+
 // Item is a text element to render at a given position.
 type Item struct {
 	X, Y int
@@ -36,8 +52,6 @@ type Display struct {
 	mediumFont *font.Font // 2-row pages
 	largeFont  *font.Font // 1-row pages
 	resetPin   *gpiocdev.Line
-	width      int
-	height     int
 }
 
 // New resets the display hardware, initializes the SSD1306 over
@@ -56,7 +70,7 @@ func New(cfg Config, fontDir string) (*Display, error) {
 	time.Sleep(10 * time.Millisecond)
 
 	// Open I2C and init SSD1306.
-	dev, err := newSSD1306(i2cBus, 128, 32)
+	dev, err := newSSD1306(i2cBus, width, height)
 	if err != nil {
 		rst.Close()
 		return nil, fmt.Errorf("SSD1306: %w", err)
@@ -87,14 +101,12 @@ func New(cfg Config, fontDir string) (*Display, error) {
 		mediumFont: medium,
 		largeFont:  large,
 		resetPin:   rst,
-		width:      128,
-		height:     32,
 	}, nil
 }
 
 // newImage returns a blank 128x32 grayscale image.
 func (d *Display) newImage() *image.Gray {
-	return image.NewGray(image.Rect(0, 0, d.width, d.height))
+	return image.NewGray(image.Rect(0, 0, width, height))
 }
 
 // Show sends the image to the display, optionally rotating 180°.
@@ -103,7 +115,7 @@ func (d *Display) Show(img *image.Gray) {
 	if d.cfg.Rotate {
 		out = rotate180(img)
 	}
-	d.dev.display(imageToSSD1306(out, d.width, d.height)) //nolint:errcheck
+	d.dev.display(imageToSSD1306(out, width, height)) //nolint:errcheck
 }
 
 // RenderImage renders a page to a grayscale image without displaying it.
@@ -140,16 +152,11 @@ func (d *Display) fontsForPage(rows int) []*font.Font {
 // when rendered with fnt.
 func (d *Display) pageFits(page Page, fnt *font.Font) bool {
 	for _, item := range page {
-		if item.X+utf8.RuneCountInString(item.Text)*fnt.Width > d.width {
+		if item.X+utf8.RuneCountInString(item.Text)*fnt.Width > width {
 			return false
 		}
 	}
 	return true
-}
-
-// Render draws a page on the display, choosing the font by row count.
-func (d *Display) Render(page Page) {
-	d.Show(d.RenderImage(page))
 }
 
 // Animate displays a step-by-step transition from old to new. At each of the
@@ -172,7 +179,7 @@ func (d *Display) Clear() {
 // Goodbye shows the shutdown screen for 2 seconds, then clears.
 func (d *Display) Goodbye() {
 	img := d.newImage()
-	y := (d.height - d.largeFont.Height) / 2
+	y := (height - d.largeFont.Height) / 2
 	d.largeFont.DrawText(img, 0, y, "Goodbye ~")
 	d.Show(img)
 	time.Sleep(2 * time.Second)

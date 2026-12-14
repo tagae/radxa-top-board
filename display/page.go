@@ -6,11 +6,10 @@ import (
 	"radxa-top-board/sys"
 )
 
-// PageConfig holds the content and timing configuration for page generation.
+// PageConfig says what the pages show.
 type PageConfig struct {
-	FTemp      bool
-	SliderTime float64
-	GetDisks   func() []string
+	FTemp    bool
+	GetDisks func() []string
 }
 
 // Build returns the current set of display pages.

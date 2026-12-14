@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// SliderConfig is the [slider] section of the configuration file.
+type SliderConfig struct {
+	Time              float64 `ini:"time"` // between pages, in seconds
+	TransitionOut     string  `ini:"transition-out"`
+	TransitionIn      string  `ini:"transition-in"`
+	TransitionSteps   int     `ini:"transition-steps"`
+	TransitionFrameMs int     `ini:"transition-frame-ms"`
+}
+
 // panel is what a Slider needs of a display.
 type panel interface {
 	RenderImage(Page) *image.Gray
@@ -18,38 +27,36 @@ type panel interface {
 // Slider cycles through display pages with optional animated transitions.
 type Slider struct {
 	d          panel
-	cfg        PageConfig
+	cfg        SliderConfig
+	pages      PageConfig
 	mu         sync.Mutex  // guards the display and lastImage
 	disabled   atomic.Bool // what was last asked for
 	idx        int64
 	lastImage  *image.Gray
 	outgoing   Mover
 	incoming   Mover
-	steps      int
-	frameDelay time.Duration
 	resetTimer chan struct{} // signals Auto to reset its interval timer
 	control    chan bool     // true = enable, false = disable
 }
 
-// NewSlider creates a Slider for the given display and page configuration.
-func NewSlider(d panel, cfg PageConfig) *Slider {
+// NewSlider creates a Slider that shows pages on d.
+func NewSlider(d panel, cfg SliderConfig, pages PageConfig) *Slider {
 	return &Slider{
 		d:          d,
 		cfg:        cfg,
+		pages:      pages,
 		idx:        -1,
 		resetTimer: make(chan struct{}, 1),
 		control:    make(chan bool, 1),
 	}
 }
 
-// WithTransition configures animated transitions between pages. out and in are
-// applied to the outgoing and incoming images respectively, over steps frames
-// with frameDelay between each. Returns the receiver for chaining.
-func (s *Slider) WithTransition(out, in Mover, steps int, frameDelay time.Duration) *Slider {
+// WithTransition animates the change of pages. out and in are applied to the
+// outgoing and incoming images respectively, with the steps and frame time of
+// the configuration. Returns the receiver for chaining.
+func (s *Slider) WithTransition(out, in Mover) *Slider {
 	s.outgoing = out
 	s.incoming = in
-	s.steps = steps
-	s.frameDelay = frameDelay
 	return s
 }
 
@@ -82,11 +89,12 @@ func (s *Slider) setControl(v bool) {
 
 // advance renders and shows the next page. The caller must hold s.mu.
 func (s *Slider) advance() {
-	p := Build(s.cfg)
+	p := Build(s.pages)
 	idx := int(atomic.AddInt64(&s.idx, 1)) % len(p)
 	img := s.d.RenderImage(p[idx])
 	if s.outgoing != nil && s.lastImage != nil {
-		s.d.Animate(s.lastImage, img, s.outgoing, s.incoming, s.steps, s.frameDelay)
+		frame := time.Duration(s.cfg.TransitionFrameMs) * time.Millisecond
+		s.d.Animate(s.lastImage, img, s.outgoing, s.incoming, s.cfg.TransitionSteps, frame)
 	} else {
 		s.d.Show(img)
 	}
@@ -120,7 +128,7 @@ func (s *Slider) Auto() {
 	}
 	s.mu.Unlock()
 
-	d := time.Duration(s.cfg.SliderTime * float64(time.Second))
+	d := time.Duration(s.cfg.Time * float64(time.Second))
 	timer := time.NewTimer(d)
 
 	for {

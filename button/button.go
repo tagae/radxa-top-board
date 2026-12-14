@@ -15,10 +15,28 @@ const (
 	line = 17
 )
 
-// Config sets the timing of the press patterns, in seconds.
+// Config is the [button] section of the configuration file: the action of each
+// press pattern, and their timing in seconds.
 type Config struct {
-	DoubleClickTime float64
-	PressTime       float64
+	ClickAction       string  `ini:"click-action"`
+	DoubleClickAction string  `ini:"double-click-action"`
+	PressAction       string  `ini:"press-action"`
+	DoubleClickTime   float64 `ini:"double-click-time"`
+	PressTime         float64 `ini:"press-time"`
+}
+
+// Action returns the name of the action configured for event, as Watch reports it.
+func (c Config) Action(event string) string {
+	switch event {
+	case click:
+		return c.ClickAction
+	case twice:
+		return c.DoubleClickAction
+	case press:
+		return c.PressAction
+	default:
+		return "none"
+	}
 }
 
 // The kernel ignores changes of the line that are shorter than this, which are contact bounce.

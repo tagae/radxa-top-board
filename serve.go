@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"radxa-top-board/button"
 	"radxa-top-board/command"
@@ -23,12 +22,7 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 	// start on or off, so that it can be turned on later. When init fails
 	// (no I2C bus, no display attached) the service runs in headless mode
 	// with fan control only.
-	oled, err := display.New(display.Config{
-		Rotate:     cfg.Display.Rotate,
-		Font:       cfg.Display.Font,
-		FontMedium: cfg.Display.FontMedium,
-		FontLarge:  cfg.Display.FontLarge,
-	}, fontDir)
+	oled, err := display.New(cfg.Display, fontDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "display init failed (headless mode): %v\n", err)
 	}
@@ -62,10 +56,7 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 	// Watch the hardware button and run the configured actions.
 	events := make(chan string, 10)
 	go runButtonActions(events, cfg, buttonActions, invoker)
-	go button.Watch(button.Config{
-		DoubleClickTime: cfg.Button.DoubleClickTime,
-		PressTime:       cfg.Button.PressTime,
-	}, events)
+	go button.Watch(cfg.Button, events)
 
 	// Control socket for clients.
 	go serveControl(control, socketPath)
@@ -89,16 +80,13 @@ func serve(cfg *Config, drives *sys.Drives, fontDir, socketPath string) error {
 }
 
 func newSlider(oled *display.Display, cfg *Config, drives *sys.Drives) *display.Slider {
-	slider := display.NewSlider(oled, display.PageConfig{
-		FTemp:      cfg.Display.FTemp,
-		SliderTime: cfg.Slider.Time,
-		GetDisks:   drives.List,
+	slider := display.NewSlider(oled, cfg.Slider, display.PageConfig{
+		FTemp:    cfg.Display.FTemp,
+		GetDisks: drives.List,
 	})
 	if out, ok := transitions.Movers[cfg.Slider.TransitionOut]; ok {
 		if in, ok := transitions.Movers[cfg.Slider.TransitionIn]; ok {
-			slider.WithTransition(out, in,
-				cfg.Slider.TransitionSteps,
-				time.Duration(cfg.Slider.TransitionFrameMs)*time.Millisecond)
+			slider.WithTransition(out, in)
 		}
 	}
 	return slider
@@ -116,7 +104,7 @@ func serveControl(s *server.Server, path string) {
 // configured as "none", or as an unknown action, do nothing.
 func runButtonActions(events <-chan string, cfg *Config, actions map[string]command.Command, invoker *command.Invoker) {
 	for event := range events {
-		action, ok := actions[cfg.GetFunc(event)]
+		action, ok := actions[cfg.Button.Action(event)]
 		if !ok {
 			continue
 		}
